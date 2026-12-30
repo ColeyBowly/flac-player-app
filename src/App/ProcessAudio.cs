@@ -12,8 +12,8 @@ sealed unsafe class ProcessAudio : IDisposable, ILiveSource
 {
     readonly float[] _ring = new float[Frames * 2]; const int Frames = 262144; long _written, _read; volatile bool _live; volatile bool _stop; public readonly int Pid; public string? Error { get; private set; }
 
-    public int Rate { get; } public string Name => "Spotify";
-    public ProcessAudio(int pid, int rate = 48000) { Pid = pid; Rate = rate; new Thread(Run) { IsBackground = true, Name = "Program audio" }.Start(); }
+    public int Rate { get; } public string Name { get; }
+    public ProcessAudio(int pid, int rate, string name) { Pid = pid; Name = name; Rate = rate; new Thread(Run) { IsBackground = true, Name = "Program audio" }.Start(); }
 
     /// <summary>Starts handing the sound over in order. With catchUp, goes back to where the sound began, up to a second and a half ago.</summary>
     public void Begin(bool catchUp)
@@ -22,8 +22,8 @@ sealed unsafe class ProcessAudio : IDisposable, ILiveSource
         for (var i = Math.Max(0, end - Rate * 3); i < end; i++) if (_ring[i & (_ring.Length - 1)] != 0) { _read = i & ~1L; return; }
     }
     public void End() => _live = false;
-    /// <summary>Whether anything but silence came through lately.</summary>
-    public bool Heard { get { var end = Volatile.Read(ref _written); for (var i = Math.Max(0, end - Rate); i < end; i++) if (_ring[i & (_ring.Length - 1)] != 0) return true; return false; } }
+    /// <summary>When something other than silence last came through, on the TickCount64 clock. 0 is never.</summary>
+    public long LastSound => Volatile.Read(ref _sound); long _sound;
     int ILiveSource.Read(Span<float> stereo)
     {
         var end = Volatile.Read(ref _written); if (end - _read > _ring.Length - Rate) _read = end - Rate; // fell far behind
@@ -71,7 +71,7 @@ sealed unsafe class ProcessAudio : IDisposable, ILiveSource
     void Push(float* data, int frames)
     {
         var at = _written; for (var i = 0; i < frames * 2; i++) _ring[(at + i) & (_ring.Length - 1)] = data == null ? 0 : data[i];
-        Volatile.Write(ref _written, at + frames * 2);
+        Volatile.Write(ref _written, at + frames * 2); if (data != null && new ReadOnlySpan<float>(data, frames * 2).ContainsAnyExcept(0f)) Volatile.Write(ref _sound, Environment.TickCount64);
     }
     public void Dispose() => _stop = true;
 

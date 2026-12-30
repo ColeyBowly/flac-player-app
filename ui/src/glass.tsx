@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { live } from './bridge';
-import { act, artUrl, current, playing, spotify, engine, fmtTime, full, kHz, mini, pal, prefs, say, setPrefs, setVis, side, status, theme, setEngine, type Status } from './state';
+import { act, artUrl, current, playing, SERVICES, stream, engine, fmtTime, full, kHz, mini, pal, prefs, say, setPrefs, setVis, side, status, theme, setEngine, type Status } from './state';
 import { Icon } from './icons';
 import { openMenu } from './menu';
 import { Audio } from './vis/audio';
@@ -44,7 +44,7 @@ function Stage() {
 function Clock() {
   const ref = useRef<HTMLSpanElement>(null), [remain, setRemain] = useState(false), th = theme.value.digits, seg = th !== 'type', eight = th === 'seg14' ? '~' : '8';
   useEffect(() => { let raf = 0, was = ''; const f = () => { raf = requestAnimationFrame(f);
-    const on = spotify.value.active || status.value.state !== 'Stopped', s = remain ? -Math.max(0, live.duration - live.position) : live.position, y = on ? (remain ? '-' : '') + fmtTime(Math.abs(s)) : '-:--', x = th === 'seg14' ? y.replace(/0/g, 'O') : y;
+    const on = stream.value.active || status.value.state !== 'Stopped', s = remain ? -Math.max(0, live.duration - live.position) : live.position, y = on ? (remain ? '-' : '') + fmtTime(Math.abs(s)) : '-:--', x = th === 'seg14' ? y.replace(/0/g, 'O') : y;
     if (x !== was && ref.current) ref.current.textContent = was = x; }; raf = requestAnimationFrame(f); return () => cancelAnimationFrame(raf); }, [remain, th]);
   const long = status.value.durationSec >= 3600;
   return <button class="clock" title={remain ? 'Showing time left' : 'Showing time played'} onClick={() => setRemain(!remain)}>{seg && <span class="ghost" aria-hidden="true">{(long ? '88:88:88' : '88:88').replace(/8/g, eight)}</span>}<span ref={ref} /></button>;
@@ -52,8 +52,8 @@ function Clock() {
 
 const fmt = (f: Status['signal'] extends infer S ? NonNullable<S> extends { source: infer F } ? F : never : never) => `${f.isFloat ? 'float' : f.bitDepth + '-bit'} ${kHz(f.sampleRate)}`;
 function Signal() {
-  const s = status.value.signal, sp = spotify.value;
-  if (sp.active) return <button class="signal" onClick={() => (tab.value = 'spotify')}><span>Spotify</span><strong>{sp.direct && sp.now?.playing && sp.signal ? `${sp.signal.actualMode === 'Exclusive' ? 'Direct' : 'Shared'} from the Spotify ${sp.now.from === 'app' ? 'app' : 'tab'}` : `${sp.now?.playing ? 'Playing' : 'Paused'} in the Spotify ${sp.now?.from === 'app' ? 'app' : 'tab'}`}</strong></button>;
+  const s = status.value.signal, sp = stream.value;
+  if (sp.active) return <button class="signal" onClick={() => (tab.value = sp.service)}><span>{SERVICES[sp.service]}</span><strong>{sp.direct && sp.now?.playing && sp.signal ? `${sp.signal.actualMode === 'Exclusive' ? 'Direct' : 'Shared'} from the ${SERVICES[sp.service]} ${sp.now.from === 'app' ? 'app' : 'tab'}` : `${sp.now?.playing ? 'Playing' : 'Paused'} in the ${SERVICES[sp.service]} ${sp.now?.from === 'app' ? 'app' : 'tab'}`}</strong></button>;
   if (!s) return <button class="signal" onClick={() => (side.value = 'settings')}>{engine.value.mode === 'Exclusive' ? 'Direct output ready' : 'Shared output ready'}</button>;
   return <button class={'signal' + (s.bitPerfect ? ' perfect' : '')} onClick={() => (side.value = 'settings')} title={s.bitPerfect ? 'Every sample reaches your audio device unchanged.' : s.changes.join('\n') || undefined}>
     <span>{s.codec} {s.lossless ? fmt(s.source) : kHz(s.source.sampleRate)}</span>
@@ -67,7 +67,7 @@ export function Glass() {
   useEffect(wake, [isFull]);
   const drag = (e: PointerEvent) => { const y = e.clientY, h = prefs.value.glassHeight, el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId);
     el.onpointermove = m => setPrefs({ glassHeight: Math.round(Math.max(150, Math.min(innerHeight - 330, h + m.clientY - y))) }); el.onpointerup = () => { el.onpointermove = null; }; };
-  return <div class="bezel"><Crest audio={audio} /><section class={'glass' + (isFull ? ' full' : '') + (idle && isFull ? ' idle' : '')} style={isFull || mini.value ? undefined : { height: (tab.value === 'spotify' ? 132 : prefs.value.glassHeight) + 'px' }} onPointerMove={isFull ? wake : undefined}>
+  return <div class="bezel"><Crest audio={audio} /><section class={'glass' + (isFull ? ' full' : '') + (idle && isFull ? ' idle' : '')} style={isFull || mini.value ? undefined : { height: (tab.value !== 'local' ? 132 : prefs.value.glassHeight) + 'px' }} onPointerMove={isFull ? wake : undefined}>
     <div class="readout">
       {!mini.value && artUrl(t) && <img class="art" src={artUrl(t, 'l')} alt="" />}
       <div class="lines">
@@ -79,7 +79,7 @@ export function Glass() {
       </div>
     </div>
     <Stage /><Words />
-    {!isFull && !mini.value && tab.value !== 'spotify' && <div class="grip" onPointerDown={drag} title="Drag to resize the display" />}
+    {!isFull && !mini.value && tab.value === 'local' && <div class="grip" onPointerDown={drag} title="Drag to resize the display" />}
   </section></div>;
 }
 
@@ -96,7 +96,7 @@ export function Seek() {
     g.globalAlpha = 1; if (dur > 0) { g.fillStyle = hot; g.fillRect(Math.min(W - 2 * d, at * W), 0, 2 * d, H); }
   }; raf = requestAnimationFrame(f); return () => cancelAnimationFrame(raf); }, [wave, th]);
   const frac = (e: PointerEvent) => { const r = ref.current!.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
-  const [tip, setTip] = useState<number | null>(null), dur = spotify.value.active ? spotify.value.now?.duration ?? 0 : status.value.durationSec;
+  const [tip, setTip] = useState<number | null>(null), dur = stream.value.active ? stream.value.now?.duration ?? 0 : status.value.durationSec;
   return <div class="seek" role="slider" tabIndex={0} aria-label="Position in track" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(status.value.positionSec)} aria-valuetext={fmtTime(status.value.positionSec)}
     onPointerDown={e => { if (!dur) return; dragging.current = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
     onPointerMove={e => { const u = frac(e); hover.current = u; setTip(u); }} onPointerLeave={() => { hover.current = -1; setTip(null); }}
@@ -118,7 +118,7 @@ export function Deck() {
 }
 import { queue, repeat, shuffle, tab } from './state';
 function Bar({ p, v }: { p: boolean; v: number }) {
-  const rep = repeat.value, sp = spotify.value.active, away = sp && !spotify.value.direct, direct = engine.value.mode === 'Exclusive';
+  const rep = repeat.value, sp = stream.value.active, away = sp && !stream.value.direct, direct = engine.value.mode === 'Exclusive';
   return <div class="deck">
     <div class="keys">
       <button class="key" aria-label="Previous track" onClick={() => act('prev')}><Icon n="prev" /></button>
@@ -130,7 +130,7 @@ function Bar({ p, v }: { p: boolean; v: number }) {
       <button class="key" aria-label="Shuffle" title="Shuffle" disabled={sp} aria-pressed={shuffle.value} onClick={() => act('setShuffle', { on: !shuffle.value })}><Icon n="shuffle" /></button>
       <button class="key" disabled={sp} aria-label={`Repeat: ${rep}`} title={rep === 'off' ? 'Repeat is off' : rep === 'all' ? 'Repeating the queue' : 'Repeating this track'} aria-pressed={rep !== 'off'} onClick={() => act('setRepeat', { mode: rep === 'off' ? 'all' : rep === 'all' ? 'one' : 'off' })}><Icon n="repeat" />{rep === 'one' && <i>1</i>}</button>
     </div>
-    <div class="volume" title={away ? 'Set the volume in Spotify' : undefined} data-off={away} onWheel={e => !away && nudgeVolume(e.deltaY < 0 ? 1 : -1)}>
+    <div class="volume" title={away ? `Set the volume in ${SERVICES[stream.value.service]}` : undefined} data-off={away} onWheel={e => !away && nudgeVolume(e.deltaY < 0 ? 1 : -1)}>
       <button class="bare" aria-label={v <= -100 ? 'Unmute' : 'Mute'} onClick={toggleMute}><Icon n={v <= -100 ? 'mute' : 'vol'} /></button>
       <input type="range" min="0" max="1" step="0.005" aria-label="Volume" disabled={away} value={dbToSlider(v)} style={{ '--v': dbToSlider(v) * 100 + '%' }} onInput={e => setEngine({ volumeDb: sliderToDb(+e.currentTarget.value) })} />
       <span class="db">{v <= -100 ? 'Muted' : v === 0 ? 'Full' : `${v.toFixed(1)} dB`}</span>

@@ -19,10 +19,11 @@ sealed partial class MainForm : Form
     readonly Library _library = new(); readonly PlayerEngine _engine; readonly PlayQueue _queue; readonly AudioFiles _files = new();
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 250 };
     readonly List<FileSystemWatcher> _watchers = []; readonly System.Windows.Forms.Timer _rescan = new() { Interval = 3000 };
+    readonly Updates _updates = new(Store.CacheDir("update"), Updates.Mine, Updates.IsInstalled); readonly System.Windows.Forms.Timer _lookAgain = new() { Interval = 4 * 3600 * 1000 }; bool _reopen;
     readonly SemaphoreSlim _waveGate = new(2); CancellationTokenSource _closing = new();
     EngineSettings _cfg; VisualFeed? _feed; MediaKeys? _keys; string[] _args; bool _loaded, _mini, _full, _scanning, _scanAgain; Rectangle _normal; bool _wasMax; string _lastStatus = "";
     int _saveIn;
-    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Spotify _spotify; bool _spotifyActive, _spotifyWas, _localWas; CoreWebView2Environment? _env;
+    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env;
 
     public MainForm(string[] args)
     {
@@ -30,7 +31,7 @@ sealed partial class MainForm : Form
         // The first run starts quiet: direct output bypasses the Windows volume, so full scale could be very loud.
         // Direct is something to choose, because it silences every other program on the device.
         _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20, Mode = OutputMode.Shared };
-        _spotify = new(this); _spotify.Changed += SpotifyChanged;
+        _streams = [new(this, StreamSite.Spotify), new(this, StreamSite.Apple)]; _stream = _streams[0]; foreach (var s in _streams) s.Changed += () => StreamChanged(s); _voice = new(Path.Combine(AppContext.BaseDirectory, "models"), _files);
         _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id]);
         var session = Store.Load<SessionFile>("session.json");
         _library.PruneLoose(t => session.Ids.Contains(t.Id) || _lists.Playlists.Any(p => p.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase)));
@@ -49,7 +50,7 @@ sealed partial class MainForm : Form
         _engine.StatusChanged += () => Ui(PushStatus);
         _engine.DevicesChanged += () => Ui(PushDevices);
         _queue.Changed += () => { Send("queue", _queue.View); _saveIn = 8; };
-        _queue.Starting += () => { StopPassing(); if (!_spotifyActive) return; _spotifyActive = false; if (_spotify.Now is { Playing: true }) _ = _spotify.Press("pause"); PushSpotify(); };
+        _queue.Starting += () => { StopPassing(); if (!_streamActive) return; _streamActive = false; if (_stream.Now is { Playing: true }) _ = _stream.Press("pause"); PushStream(); };
         _tick.Tick += (_, _) => { PushStatus(); PassOn(); if (_saveIn > 0 && --_saveIn == 0) SaveAll(); };
         _rescan.Tick += (_, _) => { _rescan.Stop(); _ = ScanAsync(); };
         Load += async (_, _) => { try { await StartWeb(); } catch (Exception e) { Store.Log(e); MessageBox.Show(this, "Faceplate could not start its display. Install the Microsoft Edge WebView2 Runtime and try again.\n\n" + e.Message, "Faceplate"); Close(); } };
@@ -76,9 +77,9 @@ sealed partial class MainForm : Form
         v.WebMessageReceived += OnMessage;
         v.ProcessFailed += (_, e) => { Store.Log($"Display process failed: {e.ProcessFailedKind} {e.Reason}"); if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Ui(() => { _loaded = false; v.Reload(); }); };
         _feed = new(_engine, v);
-        _keys = new(Handle, b => Ui(() => { switch (b) { case SystemMediaTransportControlsButton.Play: if (_spotifyActive ? _spotify.Now is { Playing: false } : _engine.Status.State != PlayState.Playing) Transport("toggle"); break; case SystemMediaTransportControlsButton.Pause: if (_spotifyActive) Transport("pause"); else _engine.Pause(); break; case SystemMediaTransportControlsButton.Next: Transport("next"); break; case SystemMediaTransportControlsButton.Previous: Transport("prev"); break; case SystemMediaTransportControlsButton.Stop: _queue.Stop(); break; } }));
+        _keys = new(Handle, b => Ui(() => { switch (b) { case SystemMediaTransportControlsButton.Play: if (_streamActive ? _stream.Now is { Playing: false } : _engine.Status.State != PlayState.Playing) Transport("toggle"); break; case SystemMediaTransportControlsButton.Pause: if (_streamActive) Transport("pause"); else _engine.Pause(); break; case SystemMediaTransportControlsButton.Next: Transport("next"); break; case SystemMediaTransportControlsButton.Previous: Transport("prev"); break; case SystemMediaTransportControlsButton.Stop: _queue.Stop(); break; } }));
         v.Navigate("https://faceplate.example/index.html");
-        _tick.Start();
+        _tick.Start(); _updates.Changed += () => Ui(() => Send("update", _updates.View)); _lookAgain.Tick += (_, _) => LookForUpdate(false); _lookAgain.Start();
     }
 
     void Serve(CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
@@ -111,30 +112,38 @@ sealed partial class MainForm : Form
     {
         if (!_loaded) return;
         var s = _engine.Status; var on = s.State == PlayState.Playing;
-        if (on && !_localWas && _spotifyActive) { _spotifyActive = false; if (_spotify.Now is { Playing: true }) _ = _spotify.Press("pause"); PushSpotify(); }
+        if (on && !_localWas && _streamActive) { _streamActive = false; if (_stream.Now is { Playing: true }) _ = _stream.Press("pause"); PushStream(); }
         _localWas = on; var json = JsonSerializer.Serialize(s with { PositionSec = Math.Floor(s.PositionSec) }, Store.Json);
         if (json == _lastStatus) return; _lastStatus = json;
         Send("status", s); _keys?.Show(_queue.Current, s.State);
     }
 
-    // ---- Spotify ----
-    void SpotifyChanged()
+    // ---- Spotify and Apple Music ----
+    void StreamChanged(Streaming s)
     {
-        var on = _spotify.Now is { Playing: true };
-        if (on && !_spotifyWas) { _spotifyActive = true; if (_engine.Status.State == PlayState.Playing) _engine.Pause(); } // the newest thing to start wins
-        if (_spotify.Now is null) _spotifyActive = false;
-        _spotifyWas = on; PushSpotify(); PassOn();
+        var on = s.Now is { Playing: true };
+        if (on && !s.WasPlaying) // the newest thing to start wins
+        {
+            if (_stream != s) { StopPassing(); if (_stream.Now is { Playing: true }) _ = _stream.Press("pause"); _stream = s; _givenUp = false; }
+            _streamActive = true; if (_engine.Status.State == PlayState.Playing) _engine.Pause();
+        }
+        s.WasPlaying = on; if (s != _stream) return;
+        if (s.Now is null) _streamActive = false;
+        PushStream(); PassOn();
     }
-    void PushSpotify()
+    void PushStream()
     {
-        if (_feed != null) _feed.External = _spotifyActive && _spotify.Now is { } n ? new(n.Playing, _spotify.Position, n.Duration, System.Diagnostics.Stopwatch.GetTimestamp(), _passing != null ? _direct!.ReadVisual : s => { if (_spotify.Audio is { } a) return a.Read(s); s.Clear(); return 48000; }) : null;
-        Send("spotify", new { active = _spotifyActive, now = _spotify.Now, direct = _passing != null, park = _park != null, signal = _passing != null ? _direct!.Status.Signal : null, underruns = _passing != null ? _direct!.Status.Underruns : 0 });
+        if (_feed != null) _feed.External = _streamActive && _stream.Now is { } n ? new(n.Playing, _stream.Position, n.Duration, System.Diagnostics.Stopwatch.GetTimestamp(), _passing != null ? _direct!.ReadVisual : s => { if (_stream.Audio is { } a) return a.Read(s); s.Clear(); return 48000; }) : null;
+        Send("stream", new { service = _stream.Key, active = _streamActive, now = _stream.Now, direct = _passing != null, park = _park != null, signal = _passing != null ? _direct!.Status.Signal : null, underruns = _passing != null ? _direct!.Status.Underruns : 0 });
     }
     void Transport(string what, double at = 0)
     {
-        if (_spotifyActive) { _ = _spotify.Press(what == "stop" ? "pause" : what, at); return; }
+        if (_streamActive) { _ = _stream.Press(what == "stop" ? "pause" : what, at); return; }
         switch (what) { case "toggle": _queue.Toggle(); break; case "stop": _queue.Stop(); break; case "next": _queue.Next(); break; case "prev": _queue.Prev(); break; case "seek": _queue.Seek(at); break; }
     }
+
+    bool AutoUpdate => !(_settings.Prefs is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("autoUpdate", out var v) && v.ValueKind == JsonValueKind.False);
+    void LookForUpdate(bool asked) { if (asked || AutoUpdate) _ = Task.Run(() => _updates.Check(true, _closing.Token)); }
 
     // ---- Messages from the page ----
     async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -154,15 +163,18 @@ sealed partial class MainForm : Form
 
     async Task<object?> Dispatch(string m, JsonElement a)
     {
-        int Int(string k) => a.GetProperty(k).GetInt32(); string Str(string k) => a.GetProperty(k).GetString() ?? ""; bool Bool(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+        int Int(string k) => a.GetProperty(k).GetInt32(); string Str(string k) => a.GetProperty(k).GetString() ?? ""; Streaming Site() => _streams.First(s => s.Key == Str("site")); bool Bool(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
         int[] Ids(string k) => a.GetProperty(k).Deserialize<int[]>() ?? []; Track Find() => _library[Int("id")] ?? throw new UserError("That track is no longer in your library.");
         switch (m)
         {
             case "init":
                 _loaded = true; _lastStatus = ""; _feed!.Post(_web.CoreWebView2);
-                PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); PushSpotify(); Watch(); _ = ScanAsync();
+                PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); PushStream(); Watch(); _ = ScanAsync();
+                Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
                 if (_args.Length > 0) { var files = _args; _args = []; _ = OpenFiles(files); }
                 return new { prefs = _settings.Prefs, engine = _cfg };
+            case "updateCheck": LookForUpdate(true); return null;
+            case "updateNow": if (!Updates.IsInstalled) { OpenWeb($"https://github.com/{Updates.Project}/releases/latest"); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
             case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; return null;
             case "configure":
             {
@@ -177,9 +189,9 @@ sealed partial class MainForm : Form
             case "clearQueue": _queue.Clear(); return null;
             case "toggle" or "stop" or "next" or "prev": Transport(m); return null;
             case "seek": Transport(m, a.GetProperty("sec").GetDouble()); return null;
-            case "spotifyOpen": await _spotify.Open(_env!); return null;
-            case "spotifyPlace": { int N(string k) => (int)Math.Round(a.GetProperty(k).GetDouble()); _spotify.Place(new(N("x"), N("y"), N("w"), N("h")), Bool("show")); return null; }
-            case "spotifyNav": if (Bool("back")) _spotify.Back(); else _spotify.Forward(); return null;
+            case "streamOpen": await Site().Open(_env!); return null;
+            case "streamPlace": { int N(string k) => (int)Math.Round(a.GetProperty(k).GetDouble()); Site().Place(new(N("x"), N("y"), N("w"), N("h")), Bool("show")); return null; }
+            case "streamNav": if (Bool("back")) Site().Back(); else Site().Forward(); return null;
             case "spotifyAccount": return _spotifyApi.View;
             case "spotifyConnect": await _spotifyApi.Connect(Str("clientId")); Activate(); return _spotifyApi.View;
             case "spotifyCancel": _spotifyApi.CancelSignIn(); return null;
@@ -203,6 +215,13 @@ sealed partial class MainForm : Form
             {
                 var t = Int("id") > 0 ? Find() : new Track { Title = Str("title"), Artist = Str("artist"), Album = Str("album"), Dur = a.GetProperty("dur").GetDouble() };
                 return await _lyrics.Find(t, Bool("online"), Bool("again"), _closing.Token);
+            }
+            case "voice":
+            {
+                _voiceFor?.Cancel(); if (Int("id") <= 0) return null; var t = Find(); if (Voice.Known(t) is { } known) return Convert.ToBase64String(known); if (!_voice.Ready) return "none";
+                var stop = _voiceFor = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token); var start = a.GetProperty("at").GetDouble();
+                _ = Task.Run(() => { try { _voice.Find(t, start, (from, v) => Ui(() => { if (!stop.IsCancellationRequested) Send("voice", new { id = t.Id, from, v = Convert.ToBase64String(v) }); }), stop.Token); } catch (OperationCanceledException) { } catch (Exception e) { Store.Log($"Voice: {e.Message}"); } });
+                return "";
             }
             case "waveform": return await Waveform(Find());
             case "verify": { var t = Find(); return await Task.Run(() => _files.Verify(t.Path, _closing.Token)); }
@@ -331,8 +350,9 @@ sealed partial class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (_mini) _settings.MiniAt = [Left, Top];
-        if (_passing != null && _spotify.Now?.From == "app") Task.Run(() => _spotify.Press("pause")).Wait(500); // it would play on with nobody passing its sound along
-        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _feed?.Dispose(); _spotify.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
+        if (_passing != null && _stream.Now?.From == "app") Task.Run(() => _stream.Press("pause")).Wait(500); // it would play on with nobody passing its sound along
+        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
+        if (_reopen || AutoUpdate && e.CloseReason == CloseReason.UserClosing) _updates.Install(_reopen);
     }
 
     // ---- Window ----

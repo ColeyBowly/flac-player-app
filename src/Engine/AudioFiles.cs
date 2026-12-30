@@ -225,6 +225,29 @@ public sealed class AudioFiles : IAudioFiles
         return peaks;
     }
 
+    public float[] Stereo(string path, int rate, CancellationToken ct)
+    {
+        using var d = Decoder.Open(path);
+        int ch = d.Format.Channels, n; var all = new List<float>((int)Math.Min(int.MaxValue / 8, Math.Max(0, d.Total) * 2 + 65536)); var data = new int[16384];
+        while ((n = d.Read(data)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            for (int i = 0; i < n; i++) for (int c = 0; c < 2; c++) { int raw = data[i * ch + (ch > 1 ? c : 0)]; float v = d.Format.IsFloat ? BitConverter.Int32BitsToSingle(raw) : raw / 2147483648f; all.Add(float.IsFinite(v) ? v : 0); }
+        }
+        if (d.Format.SampleRate == rate) return [.. all];
+        // Averages over the new sample's span, or interpolates when going up. Plenty for looking at a voice below 5 kHz.
+        double step = (double)d.Format.SampleRate / rate; int from = all.Count / 2; var o = new float[(int)(from / step) * 2];
+        for (int i = 0; i < o.Length / 2; i++)
+        {
+            if ((i & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
+            double at = i * step; int a = (int)at, b = step > 1 ? Math.Min(from, Math.Max(a + 1, (int)(at + step))) : a + 1; float u = (float)(at - a);
+            for (int c = 0; c < 2; c++)
+                if (step > 1) { float s = 0; for (int k = a; k < b; k++) s += all[k * 2 + c]; o[i * 2 + c] = s / (b - a); }
+                else o[i * 2 + c] = all[a * 2 + c] * (1 - u) + all[Math.Min(from - 1, a + 1) * 2 + c] * u;
+        }
+        return o;
+    }
+
     public VerifyResult Verify(string path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { spotify, act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setTheme, setVis, side, status, theme } from './state';
+import { SERVICES, stream, act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setTheme, setVis, side, status, theme, update } from './state';
 import { parseTheme, presets, type Theme } from './theme';
 import { Icon } from './icons';
 import { openMenu, newPlaylist, trackMenu } from './menu';
@@ -89,14 +89,23 @@ function Themes() {
     <p class="note">Winamp skins bring in their colors, not their button artwork.</p></div>;
 }
 
+function Version() {
+  const u = update.value, busy = u.state === 'checking' || u.state === 'downloading', notes = u.notes?.trim();
+  return <section class="version"><h3>Faceplate {u.version}</h3>
+    <p role="status">{u.state === 'checking' ? 'Checking for a new version' : u.state === 'downloading' ? `Downloading ${u.next}, ${Math.round(u.progress * 100)}%` : u.state === 'ready' ? `Version ${u.next} is ready. It installs when you close Faceplate, or right away.` : u.state === 'available' ? `Version ${u.next} is out.` : u.state === 'failed' ? u.problem : u.state === 'current' ? 'You have the newest version.' : ''}</p>
+    {notes && (u.state === 'ready' || u.state === 'available') && <ul>{notes.split('\n').map(l => l.replace(/^[-*]\s*/, '')).filter(Boolean).slice(0, 12).map((l, i) => <li key={i}>{l}</li>)}</ul>}
+    <div class="actions">{u.state === 'ready' || u.state === 'available' ? <button class="btn go" onClick={() => act('updateNow')}>{u.installed ? 'Update and reopen' : 'Get it'}</button> : <button class="btn" disabled={busy} onClick={() => act('updateCheck')}>Check for updates</button>}</div>
+    <Check label="Update automatically" note="Downloads new versions in the background and installs them when you close Faceplate." value={prefs.value.autoUpdate} on={autoUpdate => setPrefs({ autoUpdate })} /></section>;
+}
+
 function Output() {
-  const e = engine.value, sp = spotify.value, st = sp.active ? { underruns: sp.underruns, clippedSamples: 0 } : status.value,
-    // Spotify's sound reaches us as Windows' own 32-bit samples, so the notes about files do not apply.
-    s = !sp.active ? status.value.signal : sp.direct && sp.signal ? { ...sp.signal, changes: ['Passed on from Spotify', ...sp.signal.changes.filter(c => !/^(Lossy source|Reduced to|Floating-point)/.test(c))] } : null, cable = sp.park;
+  const e = engine.value, sp = stream.value, st = sp.active ? { underruns: sp.underruns, clippedSamples: 0 } : status.value,
+    // A service's sound reaches us as Windows' own 32-bit samples, so the notes about files do not apply.
+    s = !sp.active ? status.value.signal : sp.direct && sp.signal ? { ...sp.signal, changes: [`Passed on from ${SERVICES[sp.service]}`, ...sp.signal.changes.filter(c => !/^(Lossy source|Reduced to|Floating-point)/.test(c))] } : null, cable = sp.park;
   return <div class="panel scroll">
     <section class="path"><h3>What your device is getting</h3>{s ? <dl><dt>{sp.active ? 'Source' : 'File'}</dt><dd>{s.codec}, {s.source.bitDepth && s.lossless ? `${s.source.bitDepth}-bit, ` : ''}{kHz(s.source.sampleRate)}</dd><dt>Changes</dt><dd>{s.bitPerfect ? 'None. Every sample is untouched.' : (s.changes.length ? s.changes : ['Mixed with other Windows sound']).map(c => <div key={c}>{c}</div>)}</dd><dt>Device</dt><dd>{s.deviceName}{s.output && <div>{s.output.isFloat ? '32-bit float' : s.output.bitDepth + '-bit'}, {kHz(s.output.sampleRate)}</div>}</dd>{s.fallbackReason && <><dt>Note</dt><dd>{s.fallbackReason}</dd></>}{(st.underruns > 0 || st.clippedSamples > 0) && <><dt>Problems</dt><dd>{st.underruns > 0 && <div>{st.underruns} dropouts. Try a larger buffer.</div>}{st.clippedSamples > 0 && <div>{st.clippedSamples} clipped samples. Lower the preamp.</div>}</dd></>}</dl> : <p>Play something to see the full path from file to device.</p>}</section>
-    {e.mode === 'Exclusive' && <section><h3>Spotify through Direct</h3>{cable
-      ? <><p>The Spotify tab goes through Direct by itself, with this volume, equalizer and the visualizers.</p><p style={{ marginTop: '8px' }}>For the Spotify app, open its Settings, find Playback, set Output to “CABLE Input” and leave Exclusive Mode off. Spotify will then be silent when Faceplate is closed, until you set Output back.</p></>
+    {e.mode === 'Exclusive' && <section><h3>Spotify and Apple Music through Direct</h3>{cable
+      ? <><p>Their tabs go through Direct by themselves, with this volume, equalizer and the visualizers.</p><p style={{ marginTop: '8px' }}>For the Spotify app, open its Settings, find Playback, set Output to “CABLE Input” and leave Exclusive Mode off. For the Apple Music app, use Windows Settings, System, Sound, Volume mixer. Either app will then be silent when Faceplate is closed, until you set its output back.</p></>
       : <><p>This needs VB-Audio Cable, a free virtual output that is not the device you listen on. Restart Faceplate after installing it.</p><button class="btn" onClick={() => act('cableSite')}>Get VB-Audio Cable</button></>}</section>}
     <label class="field col"><span>Device</span><select value={e.deviceId ?? ''} onChange={ev => setEngine({ deviceId: ev.currentTarget.value || null })}><option value="">Windows default{devices.value.find(d => d.isDefault) ? ` (${devices.value.find(d => d.isDefault)!.name})` : ''}</option>{devices.value.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <Choice label="Output" value={e.mode} options={[['Exclusive', 'Direct'], ['Shared', 'Shared']]} on={mode => setEngine({ mode })} />
@@ -106,6 +115,7 @@ function Output() {
     <Choice label="Even out loudness" value={e.replayGain} options={[['Off', 'Off'], ['Track', 'By track'], ['Album', 'By album']]} on={replayGain => setEngine({ replayGain })} />
     <Range label="Buffer" value={e.bufferMs} min={30} max={500} step={10} show={e.bufferMs + ' ms'} on={bufferMs => setEngine({ bufferMs })} />
     <section><h3>Music folders</h3>{folders.value.map(f => <div class="folder" key={f}><span title={f}>{f}</span><button class="bare" aria-label={`Remove ${f}`} title="Remove from library" onClick={() => act('removeFolder', { path: f })}><Icon n="x" s={14} /></button></div>)}<div class="actions"><button class="btn" onClick={() => act('addFolder')}>Add folder</button><button class="btn" onClick={() => act('rescan')}>Scan again</button></div></section>
+    <Version />
     <section><h3>Keyboard</h3><dl class="kbd">{[['Space', 'Play or pause'], ['← →', 'Skip 5 seconds'], ['Ctrl ← →', 'Previous or next track'], ['↑ ↓', 'Volume'], ['V', 'Next visualizer'], ['N', 'Next Milkdrop preset'], ['L', 'Lyrics on the display'], ['F', 'Full screen'], ['M', 'Mini player'], ['Alt ← →', 'Back or forward'], ['Ctrl F', 'Search']].map(([k, d]) => <><dt>{k}</dt><dd>{d}</dd></>)}</dl></section></div>;
 }
 

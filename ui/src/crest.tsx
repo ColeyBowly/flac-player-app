@@ -1,7 +1,19 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { live } from './bridge';
+import { live, on as listen } from './bridge';
+import { act, current } from './state';
+import { singing } from './lyrics';
+import { mouth, mouthAt } from './mouth';
 import { full, mini, theme } from './state';
 import type { Audio } from './vis/audio';
+
+// The song's voice, worked out by the host a stretch at a time. Empty for streams, which cannot be looked at ahead.
+let voiceOf = 0, raw = new Uint8Array(0), jaw: Float32Array | null = null;
+const bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+listen('voice', p => { if (p.id !== voiceOf) return; const v = bytes(p.v), end = p.from * 2 + v.length; if (raw.length < end) { const more = new Uint8Array(end); more.set(raw); raw = more; } raw.set(v, p.from * 2); jaw = mouth(raw); });
+function follow(id: number) {
+  voiceOf = id; raw = new Uint8Array(0); jaw = null; if (id <= 0) return;
+  act<string>('voice', { id, at: live.position }).then(v => { if (voiceOf !== id || !v || v === 'none') return; raw = bytes(v); jaw = mouth(raw); });
+}
 
 const still = matchMedia('(prefers-reduced-motion:reduce)');
 /** A damped spring, so limbs overshoot a little instead of sliding to a stop. */
@@ -10,6 +22,8 @@ class Spring { x = 0; v = 0; constructor(private k: number, private d: number) {
 /** The character on top of the frame. The artwork is in layers, with the eyes drawn behind holes in the head, so all of it can move. */
 export function Crest({ audio }: { audio: Audio }) {
   const box = useRef<HTMLDivElement>(null), scene = theme.value.scene, on = scene && scene !== 'none' && !mini.value && !full.value;
+  const song = scene === 'machine' && on ? current.value?.id ?? 0 : 0;
+  useEffect(() => { if (song) { const t = setTimeout(() => follow(song), 400); return () => { clearTimeout(t); follow(0); act('voice', { id: 0, at: 0 }); }; } }, [song]);
   useEffect(() => {
     const el = box.current; if (!on || !el) return;
     const pick = (c: string) => el.querySelector<HTMLElement>('.' + c)!, set = (e: HTMLElement, v: string) => { if (e.style.transform !== v) e.style.transform = v; };
@@ -27,9 +41,9 @@ export function Crest({ audio }: { audio: Audio }) {
         spin += dt * (on ? 10 + audio.mid * 50 : 4); set(pick('orb'), `scale(${(1 + orb.to((bob = beat ? .1 : bob - dt) > 0 ? .11 : on ? audio.bass * .05 : Math.sin(t * 1.2) * .012, dt)).toFixed(3)}) rotate(${spin.toFixed(1)}deg)`);
       } else set(pick('head'), `translateY(${nod.to((bob = beat ? .1 : bob - dt) > 0 ? 4 : 0, dt).toFixed(2)}px)`);
       if (scene === 'machine') {
-        // The voice range, measured against its own recent quietest and loudest, so the jaw keeps moving in dense music.
-        const v = on ? audio.level(300, 3000) : 0; if (on) { hi = Math.max(v, hi + (v - hi) * dt * .5); lo = Math.min(v, lo + (v - lo) * dt * .5); }
-        const goal = on ? Math.max(0, Math.min(1, ((v - lo) / Math.max(.1, hi - lo) - .3) / .6)) : 0; open += (goal - open) * (1 - Math.exp(-dt * (goal > open ? 30 : 13))); set(pick('jaw'), `translateY(${(open * 9).toFixed(1)}px)`);
+        // Without the song's voice to go by, use the middle of the mix, measured against its own recent range, and only while the lyrics say so.
+        const v = on ? audio.voice : 0; if (on) { hi = Math.max(v, hi + (v - hi) * dt * .5); lo = Math.min(v, lo + (v - lo) * dt * .5); }
+        const goal = !on ? 0 : jaw ? mouthAt(jaw, live.position + .015) : singing() === false ? 0 : Math.max(0, Math.min(1, ((v - lo) / Math.max(.1, hi - lo) - .3) / .6)); open += (goal - open) * (1 - Math.exp(-dt * (goal > open ? 40 : 22))); set(pick('jaw'), `translateY(${(open * 9).toFixed(1)}px)`);
       } else if (scene === 'tabby') {
         wait -= dt; if (beat && wait < 0) { wait = .42; side ^= 1; swing[side] = 0; }
         // Lift, slap, rest.

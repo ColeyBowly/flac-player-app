@@ -96,6 +96,8 @@ public interface IAudioFiles
     AudioInfo Probe(string path);
     /// <summary>Peak per bucket (0..1) over the whole file, for the seek bar.</summary>
     float[] Waveform(string path, int buckets, CancellationToken ct);
+    /// <summary>The whole song as interleaved stereo at the given rate, for analysis rather than listening.</summary>
+    float[] Stereo(string path, int rate, CancellationToken ct);
     /// <summary>Decodes a FLAC completely and compares it with its stored MD5.</summary>
     VerifyResult Verify(string path, CancellationToken ct);
 }

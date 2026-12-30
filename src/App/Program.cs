@@ -22,6 +22,7 @@ static class Program
             catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { }
             return;
         }
+        using var running = new Mutex(false, "Local\\Faceplate-Running"); // tells the installer to wait
         ApplicationConfiguration.Initialize();
         Application.ThreadException += (_, e) => Store.Log(e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Store.Log(e.ExceptionObject);

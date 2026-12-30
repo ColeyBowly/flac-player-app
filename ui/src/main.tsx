@@ -3,18 +3,19 @@ import { useEffect, useState } from 'preact/hooks';
 import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import { dropFiles, live } from './bridge';
-import { act, step, tab, full, maximized, mini, start, toast, prefs, say, setPrefs } from './state';
+import { act, step, tab, full, maximized, mini, start, toast, update, prefs, say, setPrefs } from './state';
 import { Icon } from './icons';
 import { Menu } from './menu';
 import { Deck, Glass, nextPreset, nudgeVolume, Seek, stepVisual } from './glass';
 import { Library } from './library';
-import { SpotifyPane } from './spotify';
+import { StreamPane } from './stream';
 import { AddToPlaylists } from './add';
 import { Side } from './panels';
 
 const win = (cmd: string) => act('window', { cmd });
 function Title() {
-  return <header class="titlebar"><span class="name">Faceplate</span>{!mini.value && <nav class="tabs source" aria-label="Music source"><button aria-pressed={tab.value === 'local'} onClick={() => (tab.value = 'local')}>My music</button><button aria-pressed={tab.value === 'spotify'} onClick={() => (tab.value = 'spotify')}>Spotify</button></nav>}<div class="wbtns">
+  return <header class="titlebar"><span class="name">Faceplate</span>{!mini.value && <nav class="tabs source" aria-label="Music source"><button aria-pressed={tab.value === 'local'} onClick={() => (tab.value = 'local')}>My music</button><button aria-pressed={tab.value === 'spotify'} onClick={() => (tab.value = 'spotify')}>Spotify</button><button aria-pressed={tab.value === 'apple'} onClick={() => (tab.value = 'apple')}>Apple Music</button></nav>}<div class="wbtns">
+    {(update.value.state === 'ready' || update.value.state === 'available') && !mini.value && <button class="upd" title={`Version ${update.value.next} is ready. Faceplate closes and reopens by itself.`} onClick={() => act('updateNow')}>Update</button>}
     <button aria-label={mini.value ? 'Full player' : 'Mini player'} title={mini.value ? 'Full player' : 'Mini player'} onClick={() => win('mini')}><Icon n={mini.value ? 'expand' : 'shrink'} s={16} /></button>
     <button aria-label="Minimize" onClick={() => win('min')}><Icon n="min" s={16} /></button>
     {!mini.value && <button aria-label={maximized.value ? 'Restore' : 'Maximize'} onClick={() => win('max')}><Icon n={maximized.value ? 'restore' : 'max'} s={16} /></button>}
@@ -48,12 +49,12 @@ function App() {
     return () => { removeEventListener('mouseup', mouse); removeEventListener('keydown', key); removeEventListener('dragover', over); removeEventListener('dragleave', leave); removeEventListener('drop', drop); removeEventListener('contextmenu', ctx); };
   }, []);
   const t = toast.value, resize = (e: PointerEvent) => { const x = e.clientX, w = prefs.value.sideWidth, el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId); el.onpointermove = m => setPrefs({ sideWidth: Math.max(300, Math.min(560, w + x - m.clientX)) }); el.onpointerup = () => { el.onpointermove = null; }; };
-  return <div class={'app' + (mini.value ? ' mini' : '') + (full.value ? ' fullscreen' : '') + (tab.value === 'spotify' && !mini.value && !full.value ? ' web' : '')}>
+  return <div class={'app' + (mini.value ? ' mini' : '') + (full.value ? ' fullscreen' : '') + (tab.value !== 'local' && !mini.value && !full.value ? ' web' : '')}>
     <div class="finish" aria-hidden="true" />
     {!full.value && <Title />}
     <Glass />
     {!full.value && <><Seek /><Deck /></>}
-    {!full.value && !mini.value && <div class="lower" style={{ gridTemplateColumns: `minmax(0,1fr) 6px ${prefs.value.sideWidth}px` }}>{tab.value === 'spotify' ? <SpotifyPane /> : <Library />}<div class="split" onPointerDown={resize} /><Side /></div>}
+    {!full.value && !mini.value && <div class="lower" style={{ gridTemplateColumns: `minmax(0,1fr) 6px ${prefs.value.sideWidth}px` }}>{tab.value !== 'local' ? <StreamPane key={tab.value} site={tab.value} /> : <Library />}<div class="split" onPointerDown={resize} /><Side /></div>}
     {!full.value && !maximized.value && ['t','b','l','r','tl','tr','bl','br'].map(d => <div key={d} class={'edge ' + d} onPointerDown={() => act('window', { cmd: 'resize', edge: d })} />)}
     <Menu /><AddToPlaylists />
     {t && <div key={t.n} class={'toast' + (t.bad ? ' bad' : '')} role={t.bad ? 'alert' : 'status'}>{t.text}</div>}

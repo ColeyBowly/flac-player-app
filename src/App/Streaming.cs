@@ -7,46 +7,69 @@ using Windows.Media.Control;
 
 namespace Faceplate.App;
 
-public sealed record SpotifyNow(bool Playing, string Title, string Artist, string Album, string Art, double Position, double Duration, string From);
+public sealed record StreamNow(bool Playing, string Title, string Artist, string Album, string Art, double Position, double Duration, string From);
+
+/// <summary>A music service with a web player and a Windows app. Apps are recognised by the start or a part of their Windows id.</summary>
+sealed record StreamSite(string Key, string Name, string Home, string[] AppIds, string[] Processes, string[] Links)
+{
+    public static readonly StreamSite Spotify = new("spotify", "Spotify", "https://open.spotify.com", ["spotify"], ["Spotify"], ["spotify:"]);
+    public static readonly StreamSite Apple = new("apple", "Apple Music", "https://music.apple.com", ["applemusic", "itunes"], ["AppleMusic", "iTunes"], ["music:", "musics:", "itms:", "itmss:"]);
+}
 
 /// <summary>
-/// Spotify's own web player in a tab, plus the desktop app when that is what is playing. Uses no developer key:
-/// the page is Spotify's, signed in by the user, and the desktop app is reached through Windows' media controls.
+/// A service's own web player in a tab, plus its desktop app when that is what is playing. Uses no developer key:
+/// the page is the service's, signed in by the user, and the desktop app is reached through Windows' media controls.
 /// UI thread only, except where noted.
 /// </summary>
-sealed class Spotify : IDisposable
+sealed class Streaming : IDisposable
 {
-    // Remembers the handlers the player gives the browser for media keys, so our buttons can press the same ones.
-    const string Hook = """
+    // Runs in the service's page. Sound goes to the output Faceplate chose, so it can be picked up there.
+    const string Common = """
         (() => { if (window.__faceplate || top !== window) return; const s = navigator.mediaSession, keys = {}; let pos = null, was = false, seen = 0, sink = '', moved = []; const players = new Set(), play = HTMLMediaElement.prototype.play;
           // Plays through the output Faceplate chose, so it can be picked up there.
           HTMLMediaElement.prototype.play = function () { players.add(this); return this.sinkId === sink ? play.call(this) : this.setSinkId(sink).catch(() => new Promise(r => { moved.push(r); setTimeout(r, 1500); })).then(() => play.call(this)); };
           const set = s.setActionHandler.bind(s), state = s.setPositionState.bind(s);
           s.setActionHandler = (a, f) => { keys[a] = f; return set(a, f); };
           s.setPositionState = p => { pos = p && p.duration ? { ...p, at: performance.now() } : null; return state(p); };
-          const text = id => document.querySelector(`[data-testid="${id}"]`)?.textContent ?? '', secs = t => t.replace('-', '').split(':').reduce((a, b) => a * 60 + +b, 0) || 0;
           window.__faceplate = {
             async route(name) { try { const id = name ? (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.label.startsWith(name))?.deviceId : ''; if (id == null) return false;
               sink = id; for (const p of players) await p.setSinkId(sink); moved.splice(0).forEach(f => f()); return true; } catch { return false; } },
-            parked() { return !!sink && [...players].every(p => p.sinkId === sink); },
+            parked() { return !!sink && [...players].every(p => p.sinkId === sink); } };
+          //BODY
+        })();
+        """;
+    // Remembers the handlers the player gives the browser for media keys, so our buttons can press the same ones.
+    const string SpotifyPage = """
+          const text = id => document.querySelector(`[data-testid="${id}"]`)?.textContent ?? '', secs = t => t.replace('-', '').split(':').reduce((a, b) => a * 60 + +b, 0) || 0;
+          Object.assign(window.__faceplate, {
             now() { const m = s.metadata; if (!m || !m.title) return null; const playing = s.playbackState === 'playing', art = [...(m.artwork ?? [])].at(-1)?.src ?? '';
               // Hold the clock where it was if the page pauses or resumes without reporting its position.
               if (pos && playing !== was) { if (was && pos.at < seen) pos.position += (performance.now() - pos.at) / 1000 * (pos.playbackRate || 1); pos.at = performance.now(); } was = playing; seen = performance.now();
               return { playing, title: m.title, artist: m.artist, album: m.album, art, position: pos ? pos.position + (playing ? (performance.now() - pos.at) / 1000 * (pos.playbackRate || 1) : 0) : secs(text('playback-position')), duration: pos ? pos.duration : secs(text('playback-duration')), from: 'web' }; },
-            press(a, x) { if (keys[a]) { keys[a]({ action: a, ...x }); return true; } return false; } }; })();
+            press(a, x) { if (keys[a]) { keys[a]({ action: a, ...x }); return true; } return false; } });
         """;
+    // Apple's page carries its public player object, MusicKit, which reports whole seconds; the audio element knows the time more finely.
+    const string ApplePage = """
+          const kit = () => { try { return window.MusicKit?.getInstance(); } catch { return null; } };
+          Object.assign(window.__faceplate, {
+            now() { const m = kit(), n = m?.nowPlayingItem; if (!n || !n.title) return null; const at = m.currentPlaybackTime || 0, el = [...players].find(p => !p.paused && Math.abs(p.currentTime - at) < 1.6) ?? [...players].find(p => p.paused && Math.abs(p.currentTime - at) < 1.6);
+              return { playing: !!m.isPlaying, title: n.title, artist: n.artistName ?? '', album: n.albumName ?? '', art: (n.artworkURL ?? '').replace('{w}', 600).replace('{h}', 600).replace('{f}', 'jpg'), position: el ? el.currentTime : at, duration: m.currentPlaybackDuration || 0, from: 'web' }; },
+            press(a, x) { const m = kit(); if (!m) return false; const f = { play: () => m.play(), pause: () => m.pause(), nexttrack: () => m.skipToNextItem(), previoustrack: () => m.skipToPreviousItem(), seekto: () => m.seekToTime(x.seekTime) }[a]; Promise.resolve(f?.()).catch(() => {}); return !!f; } });
+        """;
+    string Hook => Common.Replace("//BODY", _site.Key == "apple" ? ApplePage : SpotifyPage);
+    readonly StreamSite _site; public string Key => _site.Key; public string Name => _site.Name; public bool WasPlaying;
     readonly Control _parent; readonly System.Windows.Forms.Timer _poll = new() { Interval = 500 };
     WebView2? _web; Task? _opening; GlobalSystemMediaTransportControlsSessionManager? _windows; bool _busy; string _artKey = ""; string _art = ""; Rectangle _bounds; bool _show; long _at; ProcessAudio? _audio; int _webPid;
-    public SpotifyNow? Now { get; private set; }
+    public StreamNow? Now { get; private set; }
     public event Action? Changed;
     public bool Opened => _web != null;
     /// <summary>Safe on any thread.</summary>
     public ProcessAudio? Audio => Volatile.Read(ref _audio);
     public double Position => Now is { } n ? Math.Min(n.Duration > 0 ? n.Duration : double.MaxValue, n.Position + (n.Playing ? Stopwatch.GetElapsedTime(_at).TotalSeconds : 0)) : 0;
 
-    public Spotify(Control parent)
+    public Streaming(Control parent, StreamSite site)
     {
-        _parent = parent; _poll.Tick += async (_, _) => { if (_busy) return; _busy = true; try { await Poll(); } catch (Exception e) { Store.Log($"Spotify: {e.Message}"); } finally { _busy = false; } };
+        _parent = parent; _site = site; _poll.Tick += async (_, _) => { if (_busy) return; _busy = true; try { await Poll(); } catch (Exception e) { Store.Log($"{Name}: {e.Message}"); } finally { _busy = false; } };
         _poll.Start();
     }
 
@@ -57,12 +80,12 @@ sealed class Spotify : IDisposable
         var w = new WebView2 { Visible = false, Bounds = _bounds, DefaultBackgroundColor = Color.FromArgb(18, 18, 18), ZoomFactor = .8 }; _parent.Controls.Add(w);
         try
         {
-            var o = env.CreateCoreWebView2ControllerOptions(); o.ProfileName = "spotify"; await w.EnsureCoreWebView2Async(env, o);
+            var o = env.CreateCoreWebView2ControllerOptions(); o.ProfileName = _site.Key; await w.EnsureCoreWebView2Async(env, o);
             var v = w.CoreWebView2; v.Settings.IsWebMessageEnabled = v.Settings.AreHostObjectsAllowed = v.Settings.AreDevToolsEnabled = v.Settings.IsStatusBarEnabled = false;
             v.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://")) e.Cancel = true; };
-            v.LaunchingExternalUriScheme += (_, e) => e.Cancel = !e.Uri.StartsWith("spotify:");
+            v.LaunchingExternalUriScheme += (_, e) => e.Cancel = !_site.Links.Any(l => e.Uri.StartsWith(l));
             v.PermissionRequested += (_, e) => { if (e.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Geolocation) e.State = CoreWebView2PermissionState.Deny; };
-            await v.AddScriptToExecuteOnDocumentCreatedAsync(Hook); _webPid = (int)v.BrowserProcessId; v.Navigate("https://open.spotify.com/"); _web = w; Place(_bounds, _show);
+            await v.AddScriptToExecuteOnDocumentCreatedAsync(Hook); _webPid = (int)v.BrowserProcessId; v.Navigate(_site.Home + "/"); _web = w; Place(_bounds, _show);
         }
         catch { _parent.Controls.Remove(w); w.Dispose(); _opening = null; throw; }
     }
@@ -71,14 +94,17 @@ sealed class Spotify : IDisposable
 
     async Task<GlobalSystemMediaTransportControlsSession?> App()
     {
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("FACEPLATE_NO_APPS") != null) return null; // a test copy must not touch what the user is playing
+#endif
         _windows ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        return _windows.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId.Contains("spotify", StringComparison.OrdinalIgnoreCase));
+        return _windows.GetSessions().FirstOrDefault(s => _site.AppIds.Any(id => s.SourceAppUserModelId.Contains(id, StringComparison.OrdinalIgnoreCase)));
     }
     async Task Poll()
     {
-        SpotifyNow? web = null, app = null;
+        StreamNow? web = null, app = null;
         if (_park is { } park && _web?.CoreWebView2 is { } w) { _webParked = await w.ExecuteScriptAsync("window.__faceplate?.parked() ?? false") == "true"; if (!_webParked) _webParked = await Route(park.Name); }
-        if (_web?.CoreWebView2 is { } v) { var json = await v.ExecuteScriptAsync("window.__faceplate?.now() ?? null"); if (json is not (null or "null" or "")) web = JsonSerializer.Deserialize<SpotifyNow>(json, Store.Json); }
+        if (_web?.CoreWebView2 is { } v) { var json = await v.ExecuteScriptAsync("window.__faceplate?.now() ?? null"); if (json is not (null or "null" or "")) web = JsonSerializer.Deserialize<StreamNow>(json, Store.Json); }
         if (web is not { Playing: true } && await App() is { } s)
         {
             var i = await s.TryGetMediaPropertiesAsync(); var t = s.GetTimelineProperties(); var on = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
@@ -86,13 +112,15 @@ sealed class Spotify : IDisposable
             {
                 if (_artKey != i.Title + i.Artist) { _art = await SaveArt(i); if (_art != "") _artKey = i.Title + i.Artist; }
                 var pos = t.Position.TotalSeconds + (on && t.LastUpdatedTime.Year > 2000 ? Math.Clamp((DateTimeOffset.Now - t.LastUpdatedTime).TotalSeconds, 0, 3600) : 0);
-                app = new(on, i.Title, i.Artist, i.AlbumTitle, _art, pos, t.EndTime.TotalSeconds, "app");
+                var (artist, album) = Split(i.Artist, i.AlbumTitle); app = new(on, i.Title, artist, album, _art, pos, t.EndTime.TotalSeconds, "app");
             }
         }
-        _appParked = app is { Playing: true } ? _park is { } cable && await Task.Run(() => AppIsOn(cable.Id)) : _appParked && app != null;
+        _appParked = app is { Playing: true } ? _park is { } cable && await Task.Run(() => AppIsOn(cable.Id, _site.Processes)) : _appParked && app != null;
         var was = Now; Now = web is { Playing: true } ? web : app is { Playing: true } ? app : web ?? app; _at = Stopwatch.GetTimestamp(); Listen();
         if (was is null != Now is null || was is { } a && Now is { } b && (a with { Position = 0 } != b with { Position = 0 } || Math.Abs(b.Position - a.Position) > 2.5)) Changed?.Invoke();
     }
+    /// <summary>The Apple Music app puts "Artist — Album" in the artist field and leaves the album empty.</summary>
+    internal static (string Artist, string Album) Split(string artist, string album) => album == "" && artist.IndexOf(" — ", StringComparison.Ordinal) is > 0 and var at ? (artist[..at], artist[(at + 3)..]) : (artist, album);
     static async Task<string> SaveArt(GlobalSystemMediaTransportControlsSessionMediaProperties i)
     {
         if (i.Thumbnail is null) return "";
@@ -102,10 +130,10 @@ sealed class Spotify : IDisposable
         return $"https://media.faceplate/spotify/{name}";
     }
     // ---- Playing on through Direct ----
-    /// <summary>The unused output that Spotify plays into when Faceplate passes its sound on.</summary>
+    /// <summary>The unused output that the service plays into when Faceplate passes its sound on.</summary>
     public sealed record Park(string Id, string Name, int Rate);
     Park? _park; bool _webParked, _appParked, _asking;
-    /// <summary>Null leaves Spotify on the normal output.</summary>
+    /// <summary>Null leaves it on the normal output.</summary>
     public async Task ParkOn(Park? park)
     {
         if (_park?.Id != park?.Id || _park?.Rate != park?.Rate) { _park = park; _webParked = false; _audio?.Dispose(); Volatile.Write(ref _audio, null); if (park is null) await Route(""); }
@@ -120,16 +148,16 @@ sealed class Spotify : IDisposable
         {
             // Browsers only tell a page the names of outputs while it may use the microphone, so that is allowed for the moment of the question.
             // Nothing opens the microphone, and the permission is taken back at once.
-            if (name != "") await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, "https://open.spotify.com", CoreWebView2PermissionState.Allow);
+            if (name != "") await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, _site.Home, CoreWebView2PermissionState.Allow);
             var r = await v.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression = $"window.__faceplate?.route({JsonSerializer.Serialize(name)}) ?? false", awaitPromise = true, returnByValue = true }));
             return r.Contains("\"value\":true");
         }
-        finally { if (name != "") await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, "https://open.spotify.com", CoreWebView2PermissionState.Deny); _asking = false; }
+        finally { if (name != "") await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, _site.Home, CoreWebView2PermissionState.Deny); _asking = false; }
     }
-    /// <summary>Whether the Spotify app has sound open on the parking output.</summary>
-    static bool AppIsOn(string device)
+    /// <summary>Whether the app has sound open on the parking output.</summary>
+    static bool AppIsOn(string device, string[] processes)
     {
-        using var all = new NAudio.CoreAudioApi.MMDeviceEnumerator(); using var d = all.GetDevice(device); var s = d.AudioSessionManager.Sessions; var ids = Process.GetProcessesByName("Spotify").Select(p => { using (p) return p.Id; }).ToHashSet();
+        using var all = new NAudio.CoreAudioApi.MMDeviceEnumerator(); using var d = all.GetDevice(device); var s = d.AudioSessionManager.Sessions; var ids = processes.SelectMany(Process.GetProcessesByName).Select(p => { using (p) return p.Id; }).ToHashSet();
         for (var i = 0; i < s.Count; i++) using (var x = s[i]) if (x.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive && ids.Contains((int)x.GetProcessID)) return true;
         return false;
     }
@@ -137,9 +165,9 @@ sealed class Spotify : IDisposable
     void Listen()
     {
         // With a parking output, keep listening between songs, so the first moment of the next one is not lost.
-        var pid = _park is null && Now is not { Playing: true } ? 0 : (Now?.From ?? (_web != null ? "web" : "app")) == "web" ? _webPid : Root("Spotify");
+        var pid = _park is null && Now is not { Playing: true } ? 0 : (Now?.From ?? (_web != null ? "web" : "app")) == "web" ? _webPid : _site.Processes.Select(Root).FirstOrDefault(p => p > 0);
         if (pid == (_audio?.Pid ?? 0)) return;
-        _audio?.Dispose(); Volatile.Write(ref _audio, pid > 0 ? new ProcessAudio(pid, _park?.Rate ?? 48000) : null);
+        _audio?.Dispose(); Volatile.Write(ref _audio, pid > 0 ? new ProcessAudio(pid, _park?.Rate ?? 48000, Name) : null);
     }
     static int Root(string name)
     {

@@ -20,12 +20,12 @@ export interface EngineCfg {
   preampDb: number; replayGain: 'Off' | 'Track' | 'Album'; releaseOnPause: boolean;
 }
 export interface VisPrefs { id: string; gain: number; fall: number; bars: number; detail: number; milkSecs: number; milkPreset: string; fps: number }
-export interface Prefs { themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean; visByTheme: boolean; themeVis: Record<string, string>; lyricShow: boolean; lyricOnline: boolean; lyricShift: Record<string, number> }
+export interface Prefs { themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean; visByTheme: boolean; themeVis: Record<string, string>; lyricShow: boolean; lyricOnline: boolean; lyricShift: Record<string, number>; autoUpdate: boolean }
 export type Side = 'queue' | 'lyrics' | 'eq' | 'visual' | 'theme' | 'settings';
 export type View = { kind: 'albums' } | { kind: 'artists' } | { kind: 'tracks' } | { kind: 'playlists' } | { kind: 'album'; key: string } | { kind: 'artist'; name: string } | { kind: 'playlist'; id: string };
 
 export const defaultPrefs: Prefs = {
-  themeId: 'silverface', custom: [], glassHeight: 270, sideWidth: 360, eqPresets: [], miniTop: true, visByTheme: true, themeVis: {}, lyricShow: true, lyricOnline: true, lyricShift: {},
+  themeId: 'silverface', custom: [], glassHeight: 270, sideWidth: 360, eqPresets: [], miniTop: true, visByTheme: true, themeVis: {}, lyricShow: true, lyricOnline: true, lyricShift: {}, autoUpdate: true,
   vis: { id: 'spectrum', gain: 1, fall: 0.5, bars: 64, detail: 0.5, milkSecs: 25, milkPreset: '', fps: 0 },
 };
 
@@ -45,10 +45,13 @@ export const prefs = signal<Prefs>(defaultPrefs);
 export const side = signal<Side>('queue');
 export const view = signal<View>({ kind: 'albums' });
 export const search = signal('');
-export interface SpotifyNow { playing: boolean; title: string; artist: string; album: string; art: string; position: number; duration: number; from: 'web' | 'app' }
-/** direct: Faceplate is playing Spotify's sound itself. park: there is a cable to pick it up from. */
-export const spotify = signal<{ active: boolean; now: SpotifyNow | null; direct: boolean; park: boolean; signal: Status['signal']; underruns: number }>({ active: false, now: null, direct: false, park: false, signal: null, underruns: 0 });
-export const tab = signal<'local' | 'spotify'>('local');
+export interface StreamNow { playing: boolean; title: string; artist: string; album: string; art: string; position: number; duration: number; from: 'web' | 'app' }
+/** What Spotify or Apple Music is playing. direct: Faceplate is playing its sound itself. park: there is a cable to pick it up from. */
+export type Service = 'spotify' | 'apple';
+export const SERVICES: Record<Service, string> = { spotify: 'Spotify', apple: 'Apple Music' };
+export const stream = signal<{ service: Service; active: boolean; now: StreamNow | null; direct: boolean; park: boolean; signal: Status['signal']; underruns: number }>({ service: 'spotify', active: false, now: null, direct: false, park: false, signal: null, underruns: 0 });
+export const update = signal<{ state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'; version: string; next: string | null; notes: string | null; progress: number; problem: string | null; installed: boolean }>({ state: 'idle', version: '', next: null, notes: null, progress: 0, problem: null, installed: false });
+export const tab = signal<'local' | Service>('local');
 export const mini = signal(false);
 export const full = signal(false);
 export const maximized = signal(false);
@@ -56,10 +59,10 @@ export const toast = signal<{ text: string; bad: boolean; n: number } | null>(nu
 export const cover = signal<Partial<Theme> | null>(null);
 
 export const byId = computed(() => new Map(tracks.value.map(t => [t.id, t])));
-export const playing = computed(() => spotify.value.active ? !!spotify.value.now?.playing : status.value.state === 'Playing');
+export const playing = computed(() => stream.value.active ? !!stream.value.now?.playing : status.value.state === 'Playing');
 export const current = computed((): Track | null => {
-  const s = spotify.value.now;
-  if (spotify.value.active && s) return { id: -1, path: '', title: s.title, artist: s.artist, albumArtist: s.artist, album: s.album, year: 0, no: 0, disc: 0, dur: s.duration, codec: '', rate: 0, bits: 0, ch: 2, kbps: 0, art: null, genre: '', url: s.art }; const e = queue.value.find(x => x.q === currentQ.value); return e ? byId.value.get(e.id) ?? null : null; });
+  const s = stream.value.now;
+  if (stream.value.active && s) return { id: -1, path: '', title: s.title, artist: s.artist, albumArtist: s.artist, album: s.album, year: 0, no: 0, disc: 0, dur: s.duration, codec: '', rate: 0, bits: 0, ch: 2, kbps: 0, art: null, genre: '', url: s.art }; const e = queue.value.find(x => x.q === currentQ.value); return e ? byId.value.get(e.id) ?? null : null; });
 export const allThemes = computed(() => [...presets, ...prefs.value.custom]);
 export const baseTheme = computed(() => allThemes.value.find(t => t.id === prefs.value.themeId) ?? presets[0]);
 export const theme = computed(() => resolve(baseTheme.value, cover.value));
@@ -109,9 +112,10 @@ on('scan', v => (scanning.value = v));
 on('playlists', v => (playlists.value = v));
 on('queue', v => batch(() => { queue.value = v.items; currentQ.value = v.current; shuffle.value = v.shuffle; repeat.value = v.repeat; }));
 on('status', v => (status.value = v));
+on('update', v => (update.value = v));
 on('devices', v => (devices.value = v));
 on('toast', v => say(v.text, v.bad));
-on('spotify', v => (spotify.value = v));
+on('stream', v => (stream.value = v));
 on('window', v => batch(() => { mini.value = v.mini; full.value = v.full; maximized.value = v.maximized; }));
 on('engine', v => (engine.value = v));
 
@@ -120,7 +124,7 @@ let past: View[] = [view.peek()], at = 0, stepping = false;
 export const canBack = signal(false), canForward = signal(false);
 effect(() => { const v = view.value; if (!stepping && v !== past[at]) { past = [...past.slice(0, at + 1), v].slice(-100); at = past.length - 1; } canBack.value = at > 0; canForward.value = at < past.length - 1; });
 export function step(by: 1 | -1) {
-  if (tab.value === 'spotify') { act('spotifyNav', { back: by < 0 }); return; }
+  if (tab.value !== 'local') { act('streamNav', { site: tab.value, back: by < 0 }); return; }
   if (!past[at + by]) return; at += by; stepping = true; view.value = past[at]; stepping = false; canBack.value = at > 0; canForward.value = at < past.length - 1;
 }
 

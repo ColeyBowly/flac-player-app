@@ -14,6 +14,7 @@ export class Audio {
   rmsL = 0; rmsR = 0; peakL = 0; peakR = 0;
   bass = 0; mid = 0; treb = 0;       // 0..~1, smoothed
   beat = 0;                          // jumps to 1 on an onset, then decays
+  voice = 0;                         // level of what sits in the middle of the mix, in the range of a voice
   beats = 0;                         // how many onsets so far
   lift = 1;                          // slow automatic gain, so quiet passages still fill waveform views
   time = 0;                          // advances with the music's energy
@@ -29,7 +30,7 @@ export class Audio {
       const l = s ? s[i * 2] : 0, r = s ? s[i * 2 + 1] : 0;
       L[i] = l; R[i] = r; mono[i] = (l + r) * 0.5;
       if (i >= from) { sl += l * l; sr += r * r; pl = Math.max(pl, Math.abs(l)); pr = Math.max(pr, Math.abs(r)); }
-      re[rev[i]] = mono[i] * win[i]; im[i] = 0;
+      re[rev[i]] = l * win[i]; im[rev[i]] = r * win[i]; // both channels in one transform, taken apart below
     }
     this.rmsL = Math.sqrt(sl / (N - from)); this.rmsR = Math.sqrt(sr / (N - from)); this.peakL = pl; this.peakR = pr;
     const pk = Math.max(pl, pr);
@@ -41,7 +42,12 @@ export class Audio {
         re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
       }
     }
-    for (let i = 0; i < HALF; i++) mag[i] = (Math.hypot(re[i], im[i]) * 4) / N;
+    const v0 = Math.floor(250 * N / this.rate), v1 = Math.ceil(3500 * N / this.rate); let mid = 0; mag[0] = 0;
+    for (let i = 1; i < HALF; i++) {
+      const j = N - i, lr = re[i] + re[j], li = im[i] - im[j], rr = im[i] + im[j], ri = re[j] - re[i], m = Math.hypot(lr + rr, li + ri); // four times the middle
+      mag[i] = m / N; if (i >= v0 && i < v1) { const w = Math.max(0, 1 - 2 * Math.hypot(lr - rr, li - ri) / (m + 1e-9)) * m / N; mid += w * w; }
+    }
+    this.voice = shape(Math.sqrt(mid / Math.max(1, v1 - v0)), 935);
     const ease = 1 - Math.exp(-dt * 12);
     this.bass += (this.level(30, 160) * gain - this.bass) * ease;
     this.mid += (this.level(300, 2500) * gain - this.mid) * ease;

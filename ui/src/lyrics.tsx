@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { computed, effect, signal } from '@preact/signals';
 import { call, live } from './bridge';
-import { act, current, fmtTime, full, mini, prefs, ready, setPrefs, side, spotify, tab, type Track } from './state';
+import { act, current, fmtTime, full, mini, prefs, ready, setPrefs, side, stream, tab, type Track } from './state';
 
 interface Sheet { state: 'found' | 'instrumental' | 'missing' | 'offline'; lines: { t: number; text: string }[] | null; plain: string | null; from: string }
 const sheet = signal<{ key: string; busy: boolean; got: Sheet | null }>({ key: '', busy: false, got: null });
 const keyOf = (t: Track | null) => t ? `${t.id}|${t.artist}|${t.title}` : '';
 const name = computed(() => { const t = current.value; return t ? `${t.artist}|${t.title}` : ''; });
 const shift = computed(() => prefs.value.lyricShift[name.value] ?? 0);
-/** Spotify's clock is its own; through Direct, Faceplate plays the sound about this much later. */
-const lag = () => spotify.value.active && spotify.value.direct ? .3 : 0;
+/** A streaming service's clock is its own; through Direct, Faceplate plays the sound about this much later. */
+const lag = () => stream.value.active && stream.value.direct ? .3 : 0;
 const heard = () => live.position - lag() + shift.value;
 const lineAt = (l: { t: number }[], at: number) => { let a = 0, b = l.length; while (a < b) { const m = (a + b) >> 1; if (l[m].t <= at) a = m + 1; else b = m; } return a - 1; };
 
@@ -27,6 +27,12 @@ effect(() => {
   clearTimeout(timer); timer = window.setTimeout(() => fetchNow(false), 350); // skipping through songs should not ask for each one
 });
 
+/** Whether the timed lyrics have someone singing now. Null when there are none to go by. */
+export function singing(): boolean | null {
+  const l = sheet.peek().got?.lines; if (!l || sheet.peek().busy) return null;
+  const t = heard() + .1, now = l[lineAt(l, t)]; return !!now?.text && t - now.t < 1 + .35 * (now.text.toLowerCase().match(/[aeiouy]+/g)?.length ?? 4);
+}
+
 function useLine() {
   const lines = sheet.value.got?.lines ?? null, [at, setAt] = useState(-1);
   useEffect(() => { if (!lines) { setAt(-1); return; } let raf = 0, was = -2; const f = () => { raf = requestAnimationFrame(f); const n = lineAt(lines, heard()); if (n !== was) setAt(was = n); }; f(); return () => cancelAnimationFrame(raf); }, [lines]);
@@ -36,7 +42,7 @@ function useLine() {
 /** The line being sung, over the visualizer. */
 export function Words() {
   const { lines, at } = useLine(); if (!lines || !prefs.value.lyricShow || mini.value) return null;
-  const now = lines[at]?.text, next = lines[at + 1], soon = !!next?.text && (full.value || tab.value !== 'spotify');
+  const now = lines[at]?.text, next = lines[at + 1], soon = !!next?.text && (full.value || tab.value === 'local');
   if (!now && !(soon && next.t - heard() < 6)) return null;
   return <div class="words" aria-hidden="true"><div key={at}>{now && <p>{now}</p>}{soon ? <small>{next.text}</small> : null}</div></div>;
 }
