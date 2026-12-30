@@ -46,7 +46,7 @@ The Lyrics tab follows the song and jumps to any line you click. The current lin
 
 ## Game
 
-**Game** (or G) turns the song you picked into a five-lane rhythm game. Faceplate listens to the whole file first, finds the struck notes, the beat and the pitch of each one, and lays them out for Easy to Expert. Pick the whole song, or just its guitar, bass, drums or vocals: the first time, the song is taken apart in the background, which takes 10 to 20 seconds. It works with your own files only, because streams cannot be read ahead.
+**Game** (or G) turns the song you picked into a five-lane rhythm game. Faceplate listens to the whole file first and finds the struck notes, the beat and the tune. Bars that sound alike are treated as one riff and always get the same notes, the frets go up and down with the tune, and the easier levels keep the beat and drop the detail. Pick the whole song, or just its guitar, bass, drums or vocals: the first time, the song is taken apart in the background, which takes 10 to 20 seconds. It works with your own files only, because streams cannot be read ahead.
 
 - Keys are A S J K L and can be changed.
 - Stars fill the power bar. From half full, Space doubles the score until it runs out.

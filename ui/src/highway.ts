@@ -58,7 +58,7 @@ export class Round {
   /** One flick of the strum bar plays whatever is held. */
   strike(t: number) {
     for (const n of this.open(t)) if (this.fits(n)) return this.take(n, n.lanes, t);
-    if (t - this.slurred < .09) return; // strummed along with a hammer-on, which is no mistake
+    if (t - this.slurred < .13) return; // strummed along with a hammer-on, which is no mistake
     if (this.strumAt >= 0) this.stray(t); this.strumAt = t;
   }
   /** Sets the power off, from half full. */

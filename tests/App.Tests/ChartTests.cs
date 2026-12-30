@@ -39,6 +39,25 @@ public class ChartTests(ITestOutputHelper log)
         Assert.True(up > all * .85, $"{up} of {all} rising notes rise"); var counts = Enumerable.Range(0, 4).Select(l => Notes(m, l).Length).ToArray(); log.WriteLine(string.Join(" ", counts)); Assert.True(counts[0] < counts[1] && counts[1] <= counts[2] && counts[2] <= counts[3]);
         for (var l = 0; l < 4; l++) Assert.All(Notes(m, l), n => { Assert.InRange(n.Lanes, 1, (1 << Chart.Lanes[l]) - 1); Assert.InRange(System.Numerics.BitOperations.PopCount((uint)n.Lanes), 1, 2); });
     }
+    [Fact] public void A_riff_is_charted_the_same_way_every_time()
+    {
+        // Two bars that take turns, with small slips in timing as a person makes them.
+        const double beat = .5; double[][] riffs = [[82, 82, 165, 82, 196, 82, 165, 147], [220, 0, 220, 262, 0, 262, 294, 0]]; var r = new Random(5); var notes = new List<(double, double, double)>();
+        for (var b = 0; b < 16; b++) for (var i = 0; i < 8; i++) if (riffs[b / 2 % 2][i] is > 0 and var hz) notes.Add((1 + b * 2 + i * .25 + (r.NextDouble() - .5) * .012, hz, .1));
+        var m = Chart.Make(Play(35, notes, Enumerable.Range(0, 64).SelectMany(i => Enumerable.Repeat(1 + i * beat, i % 4 == 0 ? 3 : 1))), Chart.Part.Guitar);
+        for (var level = 0; level < 4; level++)
+        {
+            string Bar(int b) => string.Join(" ", Notes(m, level).Where(n => n.At > 1 + b * 2 - .06 && n.At < 3 + b * 2 - .06).Select(n => $"{Math.Round((n.At - 1 - b * 2) / .125)}:{n.Lanes}")); var bars = Enumerable.Range(1, 14).Select(b => (Kind: b / 2 % 2, Is: Bar(b))).ToArray(); log.WriteLine($"level {level}: {bars[1].Is} | {bars[3].Is}");
+            foreach (var kind in bars.GroupBy(b => b.Kind)) Assert.True(kind.GroupBy(b => b.Is).Max(g => g.Count()) >= kind.Count() - 1, $"level {level}: " + string.Join(" | ", kind.Select(b => b.Is)));
+        }
+        // The low string stays on one fret while the tune moves above it.
+        var low = Notes(m, 3).Where(n => (n.At - 1) % 8 < 3.9 && (int)Math.Round((n.At - 1) % 2 / .25) is 0 or 1 or 3 or 5).Select(n => n.Lanes).GroupBy(l => l).ToArray(); Assert.True(low.Max(g => g.Count()) > low.Sum(g => g.Count()) * .8);
+    }
+    [Fact] public void No_level_asks_for_more_than_hands_can_do()
+    {
+        var r = new Random(9); var m = Chart.Make(Play(40, Enumerable.Range(0, 420).Select(i => (1 + i * .09, 110 * Math.Pow(2, r.Next(25) / 12d), .05)), Enumerable.Range(0, 80).Select(i => 1 + i * .45)), Chart.Part.Guitar);
+        foreach (var (level, gap, most) in new[] { (0, .5, 2d), (1, .27, 3.6), (2, .15, 6.2), (3, .07, 9.5) }) { var n = Notes(m, level); for (var i = 1; i < n.Length; i++) Assert.True(n[i].At - n[i - 1].At > gap, $"level {level}: {n[i].At - n[i - 1].At:0.000} s apart"); var busy = Enumerable.Range(0, 38).Max(t => n.Count(x => x.At >= t && x.At < t + 2)) / 2d; log.WriteLine($"level {level}: busiest {busy}/s"); Assert.True(busy <= most); }
+    }
     [Fact] public void Long_notes_are_held() { var m = Chart.Make(Play(26, Enumerable.Range(0, 12).Select(i => (1 + i * 2d, i % 2 == 0 ? 330d : 440d, 1.5)), [])); var held = Notes(m, 2).Count(n => n.Held is > 1 and < 1.9); Assert.InRange(held, 9, 13); }
     [Fact] public void Copes_with_silence_and_scraps() { Assert.All(Chart.Make(new float[Chart.Rate * 20]).Levels, l => Assert.Empty(l)); Assert.All(Chart.Make(new float[500]).Levels, l => Assert.Empty(l)); Assert.ThrowsAny<OperationCanceledException>(() => Chart.Make(new float[Chart.Rate * 20], stop: new CancellationToken(true))); }
 
@@ -55,15 +74,22 @@ public class ChartTests(ITestOutputHelper log)
         var quick = Slurs(.125, Chart.Part.Everything); var slow = Slurs(.5, Chart.Part.Everything); log.WriteLine($"{quick[0]} of {quick[1]} quick, {slow[0]} of {slow[1]} slow"); Assert.True(quick[0] > quick[1] * .4); Assert.Equal(0, slow[0]); Assert.Equal(0, Slurs(.125, Chart.Part.Drums)[0]);
     }
 
-    /// <summary>Set FACEPLATE_CHART_PARTS to a folder of parts written by StemsTests, as 32-bit mono, to print each instrument's map.</summary>
+    /// <summary>Set FACEPLATE_CHART_PARTS to a folder of parts written by StemsTests, as 32-bit mono, to write each instrument's map next to them.</summary>
     [Fact] public void RealParts()
     {
         if (Environment.GetEnvironmentVariable("FACEPLATE_CHART_PARTS") is not { Length: > 0 } dir) return; float[] Load(string f) => System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(f)).ToArray();
-        for (var i = 0; File.Exists($"{dir}/s{i}-bass.raw"); i++)
+        var lines = new System.Collections.Concurrent.ConcurrentDictionary<int, string>(); Parallel.For(0, Directory.GetFiles(dir, "s*-bass.raw").Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
         {
-            var parts = Stems.Names.Select(n => Load($"{dir}/s{i}-{n}.raw")).ToArray(); var mix = new float[parts[0].Length]; for (var k = 0; k < mix.Length; k++) mix[k] = parts.Sum(p => p[k]); var w = Stopwatch.StartNew(); var beat = Chart.Beat.Find(mix); log.WriteLine($"song {i}: {beat.Bpm} bpm");
-            foreach (var (p, song) in new[] { (Chart.Part.Everything, mix), (Chart.Part.Guitar, parts[3]), (Chart.Part.Bass, parts[2]), (Chart.Part.Drums, parts[1]), (Chart.Part.Vocals, parts[0]) }) { var m = Chart.Make(song, p, beat); for (var l = 0; l < 4; l++) { var n = Notes(m, l); log.WriteLine($"  {p} {l}: {n.Length} notes, {n.Length * 44100d / mix.Length:0.0}/s, lanes {string.Join("/", Enumerable.Range(0, Chart.Lanes[l]).Select(k => n.Count(a => (a.Lanes >> k & 1) == 1)))}, pairs {n.Count(a => (a.Lanes & (a.Lanes - 1)) != 0)}, held {n.Count(a => a.Held > 0)}, slurs {m.Levels[l].Chunk(3).Count(a => ((int)a[1] & Chart.Slur) != 0)}"); } } log.WriteLine($"  {w.ElapsedMilliseconds} ms");
-        }
+            var said = new List<string>(); var parts = Stems.Names.Select(n => Load($"{dir}/s{i}-{n}.raw")).ToArray(); var mix = new float[parts[0].Length]; for (var k = 0; k < mix.Length; k++) mix[k] = parts.Sum(p => p[k]); var w = Stopwatch.StartNew(); var beat = Chart.Beat.Find(mix);
+            foreach (var (p, song) in new[] { (Chart.Part.Everything, mix), (Chart.Part.Guitar, parts[3]), (Chart.Part.Bass, parts[2]), (Chart.Part.Drums, parts[1]), (Chart.Part.Vocals, parts[0]) })
+            {
+                var m = Chart.Make(song, p, beat); File.WriteAllText($"{dir}/m{i}-{p}.json", System.Text.Json.JsonSerializer.Serialize(m)); var frames = song.Length / Chart.Hop + 1; var hits = Chart.Hits(song, p, Chart.Listen(song, frames, beat.Loudness * .25, default), frames, (double)song.Length / Chart.Rate); if (hits.Count == 0) continue;
+                // How many notes have a sound under them, and how many of the strongest sounds have a note.
+                var at = hits.Select(h => h.At).ToArray(); double Near(double[] x, double t) { var k = Array.BinarySearch(x, t); if (k < 0) k = ~k; return Math.Min(k < x.Length ? x[k] - t : 9, k > 0 ? t - x[k - 1] : 9); } var strong = hits.OrderByDescending(h => h.Strength).Take(hits.Count / 4).ToArray();
+                said.Add($"song {i} {p}: " + string.Join("  ", Enumerable.Range(0, 4).Select(l => { var n = Notes(m, l).Select(x => x.At).ToArray(); return n.Length == 0 ? "none" : $"{n.Count(t => Near(at, t) < .045) * 100 / n.Length}% real, {strong.Count(h => Near(n, h.At) < .06) * 100 / Math.Max(1, strong.Length)}% of strong"; })));
+            }
+            said.Add($"song {i}: {beat.Bpm} bpm, {w.ElapsedMilliseconds} ms"); lines[i] = string.Join("\n", said);
+        }); foreach (var l in lines.OrderBy(l => l.Key)) log.WriteLine(l.Value);
     }
 
     /// <summary>Set FACEPLATE_CHART_SONGS to a text list of songs to print how well each map sits on its music.</summary>

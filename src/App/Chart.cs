@@ -16,7 +16,7 @@ sealed class Chart(IAudioFiles files, Stems stems)
     public readonly record struct Note(double At, int Lanes, double Held);
     /// <summary>Levels run from easy to expert. Each is time, lanes, hold, time, lanes, hold and so on.</summary>
     public sealed record Map(double Bpm, double[] Beats, int Bar, double[][] Levels);
-    public const int Rate = 44100, Size = 2048, Hop = 441, Longest = 15 * 60; const double Step = (double)Hop / Rate; const int Version = 2;
+    public const int Rate = 44100, Size = 2048, Hop = 441, Longest = 15 * 60; public const double Step = (double)Hop / Rate; const int Version = 3;
     public static readonly int[] Lanes = [3, 4, 5, 5];
     readonly SemaphoreSlim _one = new(1, 1);
 
@@ -52,7 +52,7 @@ sealed class Chart(IAudioFiles files, Stems stems)
     public static float[] Mono(float[] pcm) { var o = new float[pcm.Length / 2]; for (var i = 0; i < o.Length; i++) o[i] = (pcm[i * 2] + pcm[i * 2 + 1]) * .5f; return o; }
 
     // ---- listening ----
-    const int Bands = 84; // not quite ten to the octave, from 40 Hz to 16 kHz
+    public const int Bands = 84; // not quite ten to the octave, from 40 Hz to 16 kHz
     static readonly (int From, float[] Weight)[] Filters = Triangles();
     static (int, float[])[] Triangles()
     {
@@ -69,7 +69,7 @@ sealed class Chart(IAudioFiles files, Stems stems)
 
     static double Loudness(float[] pcm) { double power = 0; foreach (var v in pcm) power += v * v; return Math.Sqrt(power / Math.Max(1, pcm.Length)); }
     /// <summary>Loudness of every band for every hundredth of a second, on a log scale. Frame f is centred on f hundredths.</summary>
-    static float[] Listen(float[] pcm, int frames, double floor, CancellationToken stop)
+    public static float[] Listen(float[] pcm, int frames, double floor, CancellationToken stop)
     {
         var scale = (float)(1 / Math.Max(Math.Max(1e-4, floor), Loudness(pcm))); var o = new float[frames * Bands]; int n = pcm.Length;
         // Never every core: music is usually playing.
@@ -125,16 +125,16 @@ sealed class Chart(IAudioFiles files, Stems stems)
             return new(bpm, beats, bar, Chart.Loudness(mix));
         }
     }
-    sealed class Hit { public double At, Strength, Pitch, Ring, Weight; public int Lane, Drum; }
+    public sealed class Hit { public double At, Strength, Pitch, Ring; public int Drum; }
     /// <summary>One part's map. <paramref name="song"/> is mono at <see cref="Rate"/>.</summary>
     public static Map Make(float[] song, Part part = Part.Everything, Beat? beat = null, CancellationToken stop = default)
     {
         beat ??= Beat.Find(song, stop); var frames = song.Length / Hop + 1; var seconds = (double)song.Length / Rate; if (frames < 100 || Loudness(song) < beat.Loudness * .02) return new(Math.Round(beat.Bpm, 1), [.. beat.At.Select(b => Math.Round(b, 3))], beat.Bar, [[], [], [], []]);
-        var s = Listen(song, frames, beat.Loudness * .25, stop); var hits = Hits(song, part, s, frames, beat.At, seconds); stop.ThrowIfCancellationRequested(); if (part == Part.Drums) Sort(hits, s, frames);
-        return new(Math.Round(beat.Bpm, 1), [.. beat.At.Select(b => Math.Round(b, 3))], beat.Bar, [.. Enumerable.Range(0, 4).Select(l => Level(hits, l, 60 / beat.Bpm, part).SelectMany(n => new[] { Math.Round(n.At, 3), n.Lanes, Math.Round(n.Held, 2) }).ToArray())]);
+        var s = Listen(song, frames, beat.Loudness * .25, stop); var hits = Hits(song, part, s, frames, seconds); stop.ThrowIfCancellationRequested(); if (part == Part.Drums) Sort(hits, s, frames);
+        return new(Math.Round(beat.Bpm, 1), [.. beat.At.Select(b => Math.Round(b, 3))], beat.Bar, [.. Charter.Write(song, part, s, frames, beat, hits, stop).Select(l => l.SelectMany(n => new[] { Math.Round(n.At, 3), n.Lanes, Math.Round(n.Held, 2) }).ToArray())]);
     }
 
-    static List<Hit> Hits(float[] song, Part part, float[] s, int frames, double[] beats, double seconds)
+    public static List<Hit> Hits(float[] song, Part part, float[] s, int frames, double seconds)
     {
         var struck = Struck(s, frames, 0, Bands); var hits = new List<Hit>(); var sums = new double[frames + 1]; for (var i = 0; i < frames; i++) sums[i + 1] = sums[i] + struck[i]; double Mean(int a, int b) { a = Math.Max(0, a); b = Math.Min(frames, b); return (sums[b] - sums[a]) / Math.Max(1, b - a); }
         var typical = struck.Where(v => v > 0).Order().ToArray(); var loud = typical.Length > 0 ? typical[(int)(typical.Length * .95)] : 1; var gain = new float[Bands]; var solo = part is Part.Bass or Part.Vocals;
@@ -155,14 +155,6 @@ sealed class Chart(IAudioFiles files, Stems stems)
             if (solo) { for (int k = 2, dip = 0; f + k < frames && k < 500 && dip < 5; k++) if (level[f + k] > after * .4f) { ring = k; dip = 0; } else dip++; }
             else if (part != Part.Drums) { float peak = 0; int b0 = Math.Max(0, strong - 1), b1 = Math.Min(Bands, strong + 2); float Level(int x) { float m = 0; for (var b = b0; b < b1; b++) m = Math.Max(m, s[x * Bands + b]); return m; } for (var k = 1; k <= 4; k++) peak = Math.Max(peak, Level(Math.Min(frames - 1, f + k))); for (int k = 1, dip = 0; f + k < frames && k < 500 && dip < 6; k++) if (Level(f + k) > peak - .4f) { ring = k; dip = 0; } else dip++; if (peak < .25f) ring = 0; }
             var at = (f + off) * Step + Late; if (at < .05 || at > seconds - .4) continue; hits.Add(new() { At = at, Strength = v / (wide + loud * .1), Pitch = pitch, Ring = ring * Step });
-        }
-        // Lean each note towards the grid when it is clearly meant to be on it, so runs look even. Anything else stays where it was played.
-        foreach (var h in hits)
-        {
-            h.Weight = .3; if (beats.Length < 4 || h.At < beats[0] - .1 || h.At > beats[^1] + .1) { h.Weight = .5; continue; }
-            var i = Math.Clamp(Array.BinarySearch(beats, h.At) is var j && j < 0 ? ~j - 1 : j, 0, beats.Length - 2); double span = beats[i + 1] - beats[i], u = (h.At - beats[i]) / span;
-            var q = (int)Math.Round(u * 4); var gridAt = beats[i] + q / 4d * span; if (Math.Abs(gridAt - h.At) > Math.Min(.03, span * .09)) { if (part == Part.Vocals) h.Weight = .75; continue; } // singers slide around the beat
-            h.At += (gridAt - h.At) * .6; h.Weight = (q & 3) == 0 ? 1 : (q & 1) == 0 ? .75 : .5;
         }
         return hits;
     }
@@ -194,37 +186,8 @@ sealed class Chart(IAudioFiles files, Stems stems)
         }
     }
 
-    // ---- the levels ----
-    static List<Note> Level(List<Hit> hits, int level, double beat, Part part)
-    {
-        // The strongest notes choose first, and each keeps its neighbours at a playable distance.
-        var gap = level switch { 0 => Math.Max(.42, Math.Min(.9, beat * .9)), 1 => .24, 2 => .16, _ => .085 }; var busiest = level switch { 0 => 7, 1 => 11, 2 => 17, _ => 29 }; var least = level switch { 0 => 1.1, 1 => 1, 2 => .9, _ => .75 } * (part == Part.Vocals ? 1.3 : 1); var grid = level switch { 0 => .75, 1 => .5, _ => 0 };
-        var taken = new SortedDictionary<double, Hit>(); var times = new List<double>();
-        foreach (var h in hits.Where(h => h.Weight >= grid && h.Strength * (.6 + .4 * h.Weight) >= least).OrderByDescending(h => h.Strength * (level < 2 ? h.Weight * h.Weight : .4 + .6 * h.Weight)))
-        {
-            var i = times.BinarySearch(h.At); if (i < 0) i = ~i; if (i > 0 && h.At - times[i - 1] < gap || i < times.Count && times[i] - h.At < gap) continue;
-            int a = i, b = i; while (a > 0 && h.At - times[a - 1] < 2) a--; while (b < times.Count && times[b] - h.At < 2) b++; if (b - a >= busiest) continue; times.Insert(i, h.At); taken[h.At] = h;
-        }
-        var list = taken.Values.ToArray(); if (list.Length == 0) return []; if (part == Part.Drums) return [.. list.Select(h => new Note(h.At, Kit(h.Drum, level), 0))];
-        int lanes = Lanes[level], run = 0; var firm = list.Select(h => h.Strength).Order().ToArray()[(int)(list.Length * (level == 1 ? .9 : .8))]; var soft = list.Select(h => h.Strength).Order().ToArray()[(int)(list.Length * .55)]; var notes = new List<Note>(); Hit? last = null;
-        for (var i = 0; i < list.Length; i++)
-        {
-            // Lanes follow the tune: a note goes where it sits between the lowest and highest of its phrase, and the same sound stays put.
-            var h = list[i]; double lo = double.MaxValue, hi = double.MinValue; for (var k = Math.Max(0, i - 8); k <= Math.Min(list.Length - 1, i + 8); k++) if (Math.Abs(list[k].At - h.At) < beat * 8) { lo = Math.Min(lo, list[k].Pitch); hi = Math.Max(hi, list[k].Pitch); }
-            var want = hi - lo < 2.5 ? (int)Math.Clamp((h.Pitch - 8) / 40 * lanes, 0, lanes - 1) : (int)Math.Min(lanes - 1, (h.Pitch - lo) / (hi - lo) * lanes); var since = last is null ? 9 : h.At - last.At; var same = part is Part.Bass or Part.Vocals ? .5 : 1.2; // half a semitone and a bit, where the pitch is known
-            if (last != null && since < beat * 4) { var step = h.Pitch - last.Pitch; if (Math.Abs(step) < same) want = last.Lane; else if (want == last.Lane) want = Math.Clamp(want + Math.Sign(step), 0, lanes - 1); }
-            run = last != null && want == last.Lane ? run + 1 : 0; if (last != null && want == last.Lane && (since < .13 || run > 7)) { want = want + 1 < lanes && (notes.Count & 2) == 0 || want == 0 ? want + 1 : want - 1; run = 0; }
-            h.Lane = want; var next = i + 1 < list.Length ? list[i + 1].At - h.At : 9; var bits = 1 << want;
-            if (level > 0 && (part is Part.Everything or Part.Guitar) && h.Strength >= firm && Math.Min(since, next) > (level == 1 ? .5 : level == 2 ? .24 : .16)) { var other = want + (level > 1 && h.Pitch > 30 ? 2 : 1); if (other >= lanes) other = want - 1; bits |= 1 << other; }
-            // A quick, softer step to another string right after a note is where a guitarist hammers on or pulls off.
-            else if (part != Part.Vocals && last != null && since <= Math.Min(.19, beat * .36) && h.Strength < soft && (notes[^1].Lanes >> want & 1) == 0) bits |= Slur;
-            var held = Math.Min(h.Ring, next - Math.Max(.12, beat / 4)); if (held < (solo(part) ? .3 : Math.Max(.4, beat * .9))) held = 0; notes.Add(new(h.At, bits, held)); last = h;
-        }
-        return notes;
-        static bool solo(Part p) => p is Part.Bass or Part.Vocals;
-    }
     /// <summary>Which targets a drum hit uses. Fewer targets share: easy has kick, snare and the metal, medium adds toms.</summary>
-    static int Kit(int drum, int level)
+    public static int Kit(int drum, int level)
     {
         if (level >= 2) return System.Numerics.BitOperations.PopCount((uint)drum) > 2 ? drum & (drum - 1) : drum;
         var metal = (drum & 24) != 0; if (level == 1) { var x = drum & 7 | (metal ? 8 : 0); return System.Numerics.BitOperations.PopCount((uint)x) > 2 ? x & 7 : x; }

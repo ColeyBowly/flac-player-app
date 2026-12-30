@@ -406,7 +406,8 @@ sealed partial class MainForm : Form
             case 0x83 when m.WParam != 0: // WM_NCCALCSIZE: the page draws the whole window
                 if (IsZoomed(Handle) != 0) // Windows hangs a maximised window's frame off-screen, so pull the content back in
                 {
-                    var wa = Screen.FromHandle(Handle).WorkingArea;
+                    // Ask about where the window is going, not where it is: it may be on its way to another screen.
+                    var to = new int[4]; Marshal.Copy(m.LParam, to, 0, 4); var wa = Screen.FromRectangle(Rectangle.FromLTRB(to[0], to[1], to[2], to[3])).WorkingArea;
                     Marshal.Copy(new[] { wa.Left, wa.Top, wa.Right, wa.Bottom }, 0, m.LParam, 4);
                 }
                 m.Result = 0; return;
@@ -414,6 +415,10 @@ sealed partial class MainForm : Form
                 var i = Marshal.PtrToStructure<MinMax>(m.LParam); var s = Screen.FromHandle(Handle); var k = DeviceDpi / 96.0;
                 i.MaxPos = new(s.WorkingArea.X - s.Bounds.X, s.WorkingArea.Y - s.Bounds.Y); i.MaxSize = new(s.WorkingArea.Width, s.WorkingArea.Height); i.MinTrack = _mini ? new((int)(380 * k), (int)(170 * k)) : new((int)(900 * k), (int)(600 * k));
                 Marshal.StructureToPtr(i, m.LParam, false); m.Result = 0; return;
+            case 0x2E0: // WM_DPICHANGED: a screen with another scale. The size Windows suggests was held to the old screen's minimum, so settle it again on the new one
+                var r = new int[4]; Marshal.Copy(m.LParam, r, 0, 4); var scale = (double)(m.WParam & 0xFFFF) / DeviceDpi; base.WndProc(ref m); if (_full || _mini || WindowState != FormWindowState.Normal) return;
+                var fit = Screen.FromRectangle(Rectangle.FromLTRB(r[0], r[1], r[2], r[3])).WorkingArea; int w = r[2] - r[0], h = r[3] - r[1]; if (w > fit.Width || h > fit.Height) { w = (int)(w * Math.Min(1, scale)); h = (int)(h * Math.Min(1, scale)); }
+                Bounds = new(r[0], r[1], Math.Min(w, fit.Width), Math.Min(h, fit.Height)); return;
         }
         base.WndProc(ref m);
     }
