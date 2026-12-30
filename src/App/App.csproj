@@ -19,6 +19,8 @@
     <ProjectReference Include="$(EngineProject)" />
     <InternalsVisibleTo Include="App.Tests" />
     <Content Include="..\..\models\**\*.onnx" LinkBase="models" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\notes\files.json" LinkBase="notes" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\notes\engine\**" LinkBase="notes\engine" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\ui\dist\**" LinkBase="ui" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The WebView2 package also ships a WPF control, which this WinForms app does not use. -->

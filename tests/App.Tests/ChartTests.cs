@@ -16,7 +16,7 @@ public class ChartTests(ITestOutputHelper log)
         foreach (var at in drums) { var o = (int)(at * Chart.Rate); for (var i = 0; i < 6000; i++) { var t = (double)i / Chart.Rate; Add(o + i, .5 * Math.Exp(-t * 40) * Math.Sin(2 * Math.PI * 70 * t) + .15 * Math.Exp(-t * 200) * (r.NextDouble() - .5)); } }
         return pcm;
     }
-    static Chart.Note[] Notes(Chart.Map m, int level) => [.. m.Levels[level].Chunk(3).Select(n => new Chart.Note(n[0], (int)n[1] & 31, n[2]))];
+    static Chart.Note[] Notes(Chart.Map m, int level) => [.. m.Levels[level]!.Chunk(3).Select(n => new Chart.Note(n[0], (int)n[1] & 31, n[2]))];
 
     [Theory, InlineData(96), InlineData(128), InlineData(171)] public void Finds_the_beat_and_lands_every_note_on_time(double bpm)
     {
@@ -59,7 +59,7 @@ public class ChartTests(ITestOutputHelper log)
         foreach (var (level, gap, most) in new[] { (0, .5, 2d), (1, .27, 3.6), (2, .15, 6.2), (3, .07, 9.5) }) { var n = Notes(m, level); for (var i = 1; i < n.Length; i++) Assert.True(n[i].At - n[i - 1].At > gap, $"level {level}: {n[i].At - n[i - 1].At:0.000} s apart"); var busy = Enumerable.Range(0, 38).Max(t => n.Count(x => x.At >= t && x.At < t + 2)) / 2d; log.WriteLine($"level {level}: busiest {busy}/s"); Assert.True(busy <= most); }
     }
     [Fact] public void Long_notes_are_held() { var m = Chart.Make(Play(26, Enumerable.Range(0, 12).Select(i => (1 + i * 2d, i % 2 == 0 ? 330d : 440d, 1.5)), [])); var held = Notes(m, 2).Count(n => n.Held is > 1 and < 1.9); Assert.InRange(held, 9, 13); }
-    [Fact] public void Copes_with_silence_and_scraps() { Assert.All(Chart.Make(new float[Chart.Rate * 20]).Levels, l => Assert.Empty(l)); Assert.All(Chart.Make(new float[500]).Levels, l => Assert.Empty(l)); Assert.ThrowsAny<OperationCanceledException>(() => Chart.Make(new float[Chart.Rate * 20], stop: new CancellationToken(true))); }
+    [Fact] public void Copes_with_silence_and_scraps() { Assert.All(Chart.Make(new float[Chart.Rate * 20]).Levels, l => Assert.Empty(l!)); Assert.All(Chart.Make(new float[500]).Levels, l => Assert.Empty(l!)); Assert.ThrowsAny<OperationCanceledException>(() => Chart.Make(new float[Chart.Rate * 20], stop: new CancellationToken(true))); }
 
     [Fact] public void Tells_the_drums_apart()
     {
@@ -70,7 +70,7 @@ public class ChartTests(ITestOutputHelper log)
     }
     [Fact] public void Quick_runs_can_be_hammered_and_slow_ones_not()
     {
-        double[] scale = [220, 277, 330, 440, 554, 440, 330, 277]; int[] Slurs(double step, Chart.Part p) { var m = Chart.Make(Play(24, Enumerable.Range(0, (int)(20 / step)).Select(i => (1 + i * step, scale[i % 8], step * .5)), Enumerable.Range(0, 40).Select(i => 1 + i * .5)), p); return [m.Levels[3].Chunk(3).Count(n => ((int)n[1] & Chart.Slur) != 0), m.Levels[3].Length / 3]; }
+        double[] scale = [220, 277, 330, 440, 554, 440, 330, 277]; int[] Slurs(double step, Chart.Part p) { var m = Chart.Make(Play(24, Enumerable.Range(0, (int)(20 / step)).Select(i => (1 + i * step, scale[i % 8], step * .5)), Enumerable.Range(0, 40).Select(i => 1 + i * .5)), p); return [m.Levels[3]!.Chunk(3).Count(n => ((int)n[1] & Chart.Slur) != 0), m.Levels[3]!.Length / 3]; }
         var quick = Slurs(.125, Chart.Part.Everything); var slow = Slurs(.5, Chart.Part.Everything); log.WriteLine($"{quick[0]} of {quick[1]} quick, {slow[0]} of {slow[1]} slow"); Assert.True(quick[0] > quick[1] * .4); Assert.Equal(0, slow[0]); Assert.Equal(0, Slurs(.125, Chart.Part.Drums)[0]);
     }
 

@@ -1,0 +1,268 @@
+[
+ {
+  "group": "run",
+  "path": "node.exe",
+  "url": "https://nodejs.org/dist/v24.24.0/win-x64/node.exe",
+  "size": 91081032,
+  "sha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+ },
+ {
+  "group": "run",
+  "path": "node_modules/onnxruntime-node.tgz",
+  "url": "https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.27.0.tgz",
+  "size": 100893124,
+  "sha256": "c3779c01c59832f8c03e2c392ac3af10bf08579f1822e8b1c63cc451edb302a2"
+ },
+ {
+  "group": "run",
+  "path": "node_modules/onnxruntime-common.tgz",
+  "url": "https://registry.npmjs.org/onnxruntime-common/-/onnxruntime-common-1.27.0.tgz",
+  "size": 66082,
+  "sha256": "37faaa5883b7f317b0f357ae8b2f4f8c8d97d177638be12cbcdf8239d75bbd7b"
+ },
+ {
+  "group": "listen",
+  "path": "models/melsplit-1/manifest.json",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/melsplit-1/manifest.json",
+  "size": 2083,
+  "sha256": "8add381649b0250dae5872ec0af91ebfb500e90767996c3c5373fa045ce50886"
+ },
+ {
+  "group": "listen",
+  "path": "models/melsplit-1/melsplit.onnx",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/melsplit-1/melsplit.onnx",
+  "size": 178743377,
+  "sha256": "33d061d1317ecd1e53b3fb29103b68ba2479635163f20c00b96557b471412ffd"
+ },
+ {
+  "group": "listen",
+  "path": "models/mel-80-1/manifest.json",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/mel-80-1/manifest.json",
+  "size": 2207,
+  "sha256": "cd7432c2bf0c4438ce9b5b3d564c897890e77b1ae400688adcc1f2bd3afa02eb"
+ },
+ {
+  "group": "listen",
+  "path": "models/mel-80-1/transcriber_mel_fp32.onnx",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/mel-80-1/transcriber_mel_fp32.onnx",
+  "size": 17126481,
+  "sha256": "893d3c05bf6c1128975cddd9c536a6df28f38f3245c4b67c5d6503f35cd5fa62"
+ },
+ {
+  "group": "listen",
+  "path": "models/md-beat-1/manifest.json",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/md-beat-1/manifest.json",
+  "size": 1896,
+  "sha256": "0c4c40484f1ef9a1ad80b917ac7cecb8288b7ec728d27a1dcd149096a6a064d2"
+ },
+ {
+  "group": "listen",
+  "path": "models/md-beat-1/md_beat_core.onnx",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/md-beat-1/md_beat_core.onnx",
+  "size": 76521828,
+  "sha256": "40a11f685017d785ea875b91a035d8b8de637f17a764cf09d20187c3b5d245ae"
+ },
+ {
+  "group": "listen",
+  "path": "models/md-beat-1/md_beat_core_cpu.onnx",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/md-beat-1/md_beat_core_cpu.onnx",
+  "size": 19747164,
+  "sha256": "b688c1bb344cc117a15880ffd2bf4fc769752851e28f9ad83a470ce253519464"
+ },
+ {
+  "group": "listen",
+  "path": "models/md-beat-1/md_beat_frontend.onnx",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/md-beat-1/md_beat_frontend.onnx",
+  "size": 5617552,
+  "sha256": "e57ac78a0f72230184647ae21a58d60a5640223ca22cc038c65c42a7c16a716d"
+ },
+ {
+  "group": "listen",
+  "path": "models/md-beat-1/md_beat_frontend_cpu.onnx",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/md-beat-1/md_beat_frontend_cpu.onnx",
+  "size": 2616379,
+  "sha256": "b529504ed42fb240160746a09f5af9a827b123696e449b6456b2e53a5b94aea9"
+ },
+ {
+  "group": "listen",
+  "path": "models/md-beat-1/md_beat_mel.onnx",
+  "url": "https://huggingface.co/Dvaro/autochart-audio/resolve/281029d5adc4edb099aadabb151fe74e37e998d9/md-beat-1/md_beat_mel.onnx",
+  "size": 4469117,
+  "sha256": "9803c2fe5f7af20abe118bc1971316661dde6b0b1151be54ca5ca7755c958b77"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/beat_diffusion_audio_encoder.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/beat_diffusion_audio_encoder.onnx",
+  "size": 90281140,
+  "sha256": "0712cb342bde2c128de954f206be206d969b9ab8dd26610d39d98d77739d4d81"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/beat_diffusion_beat_transformer.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/beat_diffusion_beat_transformer.onnx",
+  "size": 130548000,
+  "sha256": "33d15f3f8b502e4195f33f478be3676cc87ca3b4424943d0f1422a052cb85f36"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/beat_diffusion_content_encoder.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/beat_diffusion_content_encoder.onnx",
+  "size": 27108845,
+  "sha256": "e73b624ee3d14c068298cc73c8977abf71569b4684aa2fc849b1280922c0a4ac"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/beat_diffusion_head_step.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/beat_diffusion_head_step.onnx",
+  "size": 42486093,
+  "sha256": "ebb6580d7a2ba33c597d86c5f6add1ae47e2986a3bad33b4e52844cc0eda19f9"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/beat_diffusion_tables.npz",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/beat_diffusion_tables.npz",
+  "size": 199236,
+  "sha256": "add77cbc1c57ef790b2b5f19d4f0b24a0a1bec634472b66ac00ef49c7860a6e3"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/beat_diffusion_writer_memory.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/beat_diffusion_writer_memory.onnx",
+  "size": 13702683,
+  "sha256": "04930322b2d757c2513728c87a9139fcc699e43a2b8409631ede8728be6a279b"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/beat_diffusion_writer_step.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/beat_diffusion_writer_step.onnx",
+  "size": 69946224,
+  "sha256": "00f0ce7cc26313fcbeaf94c0facaf8a5d4c7d3eafe4fbe0d0f72177057ad8ca8"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/manifest.json",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/manifest.json",
+  "size": 16184,
+  "sha256": "f526a5b4ef5f723fd18a58b15d9b6fb4ddaa2b21210fa4f4f7d27c68bc4df01a"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/section_encoder.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/section_encoder.onnx",
+  "size": 16406758,
+  "sha256": "d0f9cff5215f85f3d1adebc733641c0698e524a6ac57e9822c03f2fe28f9c216"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/section_pointer.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/section_pointer.onnx",
+  "size": 297424,
+  "sha256": "99d3b61ca612ea19cc0b206d3b595a9fb8f7bef34e6552f964f72c98b0541bcd"
+ },
+ {
+  "group": "guitar",
+  "path": "models/f3-guitar-1/section_step.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-guitar-1/section_step.onnx",
+  "size": 11964390,
+  "sha256": "b80591b4d87297d8ff5192b4b1cf5482dc834f1f9b085f263c93d4f5b4e5906f"
+ },
+ {
+  "group": "bass",
+  "path": "models/f3-bass-1/beat_diffusion_audio_encoder.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-bass-1/beat_diffusion_audio_encoder.onnx",
+  "size": 90280985,
+  "sha256": "b6214bf50e6e2959b1b97fa2b07667aaf187192c9663cb685c4478863ed6ff20"
+ },
+ {
+  "group": "bass",
+  "path": "models/f3-bass-1/beat_diffusion_beat_transformer.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-bass-1/beat_diffusion_beat_transformer.onnx",
+  "size": 130548000,
+  "sha256": "754740587c4e5690a4fb5d769365456f5b26905180cfb27e050e003db49cf613"
+ },
+ {
+  "group": "bass",
+  "path": "models/f3-bass-1/beat_diffusion_content_encoder.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-bass-1/beat_diffusion_content_encoder.onnx",
+  "size": 27106813,
+  "sha256": "8293c17b45fa2cda63360b21690bf1c49cdb95bf35a7b948d4ada83fb32a384a"
+ },
+ {
+  "group": "bass",
+  "path": "models/f3-bass-1/beat_diffusion_head_step.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-bass-1/beat_diffusion_head_step.onnx",
+  "size": 42481658,
+  "sha256": "d8898905446b01ca2744dd11d53ad68754f1c6d827072dbd82a67b00e6bae495"
+ },
+ {
+  "group": "bass",
+  "path": "models/f3-bass-1/beat_diffusion_tables.npz",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-bass-1/beat_diffusion_tables.npz",
+  "size": 191008,
+  "sha256": "8c9dc4349e9c77b7bd2add1801c5183720d6f3a038a1b2dbd0d1991142113d5b"
+ },
+ {
+  "group": "bass",
+  "path": "models/f3-bass-1/manifest.json",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-bass-1/manifest.json",
+  "size": 10591,
+  "sha256": "13147f4f09e3e6861c13fc79a55832b29a8c3da3dd7f376e7a406372e6d27e2c"
+ },
+ {
+  "group": "drums",
+  "path": "models/f3-drums-1/beat_diffusion_audio_encoder.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-drums-1/beat_diffusion_audio_encoder.onnx",
+  "size": 90322245,
+  "sha256": "1965b149afef20bf02beba5f6f09b32f8e9bc7060dcfabb9d83a9e39618ce316"
+ },
+ {
+  "group": "drums",
+  "path": "models/f3-drums-1/beat_diffusion_beat_transformer.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-drums-1/beat_diffusion_beat_transformer.onnx",
+  "size": 129597462,
+  "sha256": "212d717fe67007185b7d97634bd51f6456d6c4621816b4dc57fb5d1a8386a3c4"
+ },
+ {
+  "group": "drums",
+  "path": "models/f3-drums-1/beat_diffusion_content_encoder.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-drums-1/beat_diffusion_content_encoder.onnx",
+  "size": 26088941,
+  "sha256": "299e3df6cb2c85977e50fe9a1d958c903c6664e385988c76297bcf33c30452dc"
+ },
+ {
+  "group": "drums",
+  "path": "models/f3-drums-1/beat_diffusion_head_step.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-drums-1/beat_diffusion_head_step.onnx",
+  "size": 40467521,
+  "sha256": "2911b2ce18680343267d2dec862fa973e0909bc784bf4ee893fd794e2c281758"
+ },
+ {
+  "group": "drums",
+  "path": "models/f3-drums-1/beat_diffusion_tables.npz",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-drums-1/beat_diffusion_tables.npz",
+  "size": 10176,
+  "sha256": "434f95545c668264f7cddea35eeca5d248435b3f4df23260c6b6b4b85232f7b2"
+ },
+ {
+  "group": "drums",
+  "path": "models/f3-drums-1/beat_diffusion_writer_memory.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-drums-1/beat_diffusion_writer_memory.onnx",
+  "size": 16325693,
+  "sha256": "1e139f5524b8390f43812ad9b3d99ccad024e1241d2a3cd09c653afcab0f078d"
+ },
+ {
+  "group": "drums",
+  "path": "models/f3-drums-1/beat_diffusion_writer_step.onnx",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-drums-1/beat_diffusion_writer_step.onnx",
+  "size": 67501486,
+  "sha256": "f7e15086d554a15fce824f560f90a1ad7ac7b056d0272e2f9e0b7276a6d75dc2"
+ },
+ {
+  "group": "drums",
+  "path": "models/f3-drums-1/manifest.json",
+  "url": "https://huggingface.co/Dvaro/fretformer-3/resolve/3776d0f0152b0dcf79ff202dde3dca71a49461d9/f3-drums-1/manifest.json",
+  "size": 13621,
+  "sha256": "404bb571c80871462f3bd40519693f98126cba5ec5c6e0edc79ae1870d061d1e"
+ }
+]

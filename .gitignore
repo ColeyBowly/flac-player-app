@@ -7,3 +7,5 @@ dist/
 publish/
 art/out/
 models/
+notes/engine/
+notes/.source/

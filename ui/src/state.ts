@@ -120,6 +120,9 @@ on('status', v => (status.value = v));
 export const splitting = signal({ id: 0, v: 0 });
 on('splitting', v => (splitting.value = v));
 on('update', v => (update.value = v));
+/** The networks that write the game's notes, which are a separate download. */
+export const notes = signal<{ state: 'none' | 'downloading' | 'ready' | 'failed'; progress: number; left: number; parts: string[]; problem: string | null }>({ state: 'none', progress: 0, left: 0, parts: [], problem: null });
+on('notes', v => (notes.value = v));
 on('devices', v => (devices.value = v));
 on('toast', v => say(v.text, v.bad));
 on('stream', v => (stream.value = v));

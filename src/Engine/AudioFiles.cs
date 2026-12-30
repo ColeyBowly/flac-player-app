@@ -225,9 +225,11 @@ public sealed class AudioFiles : IAudioFiles
         return peaks;
     }
 
-    public float[] Stereo(string path, int rate, CancellationToken ct)
+    public float[] Stereo(string path, int rate, CancellationToken ct) => Stereo(path, rate, ct, out _);
+    /// <summary>With a rate of 0 the samples come as they are, and <paramref name="native"/> says what their rate is.</summary>
+    public float[] Stereo(string path, int rate, CancellationToken ct, out int native)
     {
-        using var d = Decoder.Open(path);
+        using var d = Decoder.Open(path); native = d.Format.SampleRate; if (rate == 0) rate = native;
         int ch = d.Format.Channels, n; var all = new List<float>((int)Math.Min(int.MaxValue / 8, Math.Max(0, d.Total) * 2 + 65536)); var data = new int[16384];
         while ((n = d.Read(data)) > 0)
         {

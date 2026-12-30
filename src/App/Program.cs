@@ -8,6 +8,7 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (NoteMaker.Decode(args)) return;
         // One player per data folder. A second launch hands its files to the first and exits.
         var key = "Faceplate-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Store.Data.ToLowerInvariant())))[..12];
         using var mutex = new Mutex(true, "Local\\" + key, out var first);

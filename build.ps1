@@ -16,6 +16,21 @@ foreach ($name in $want.Keys) {
     if ((Get-FileHash "$file.part").Hash -ne $want[$name]) { throw "The $name model download does not match what was expected." }
     Move-Item "$file.part" $file -Force
 }
+# What writes the game's notes: the engine of Autochart (AGPL-3.0, github.com/dvar0/autochart), a separate program, unchanged. Its networks and what it runs on
+# are in notes\files.json, and Faceplate fetches those only when somebody asks for them.
+$engine = "$PSScriptRoot\notes\engine"; $commit = '45c1cdb6c7547ce983ec40d5878604d5b1418a73'
+if (-not (Test-Path "$engine\$commit")) {
+    $got = "$PSScriptRoot\notes\.source"; foreach ($old in $got, $engine) { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
+    # Fetched by commit, which git checks against the contents.
+    git init -q $got; if ($LASTEXITCODE) { throw 'git is needed to fetch Autochart' }
+    git -C $got -c core.autocrlf=false fetch -q --depth 1 https://github.com/dvar0/autochart.git $commit; if ($LASTEXITCODE) { throw 'Autochart could not be fetched' }
+    git -C $got -c core.autocrlf=false -c advice.detachedHead=false checkout -q FETCH_HEAD; if ((git -C $got rev-parse HEAD) -ne $commit) { throw 'Autochart is not the expected version' }
+    foreach ($f in 'engine\bin', 'engine\lib', 'engine\licenses', 'engine\manifest.json', 'electron\demucsWorkspace.cjs', 'electron\fileSafety.cjs', 'electron\pathSafety.cjs', 'electron\runtimeDiagnostics.cjs', 'electron\ffmpegPath.cjs', 'config\supported-targets.cjs', 'config\supported-targets.json', 'shared\chartWriter.js', 'shared\starPowerRules.js', 'package.json', 'LICENSE', 'LICENSE-MODELS.md', 'NOTICE') {
+        New-Item -ItemType Directory -Force (Split-Path "$engine\$f") | Out-Null; Copy-Item "$got\$f" "$engine\$f" -Recurse
+    }
+    "Autochart, https://github.com/dvar0/autochart, commit $commit. Only the parts that write notes, unchanged. The full source is there." | Out-File "$engine\SOURCE.txt" -Encoding ascii
+    Remove-Item $got -Recurse -Force; New-Item "$engine\$commit" | Out-Null
+}
 dotnet publish "$PSScriptRoot\src\App\App.csproj" -c Release -r win-x64 --self-contained true -p:Version=$Version -o "$PSScriptRoot\publish\Faceplate"
 if ($LASTEXITCODE) { throw 'The app build failed' }
 Write-Host "`nReady: $PSScriptRoot\publish\Faceplate\Faceplate.exe"

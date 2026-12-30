@@ -46,11 +46,15 @@ The Lyrics tab follows the song and jumps to any line you click. The current lin
 
 ## Game
 
-**Game** (or G) turns the song you picked into a five-lane rhythm game. Faceplate listens to the whole file first and finds the struck notes, the beat and the tune. Bars that sound alike are treated as one riff and always get the same notes, the frets go up and down with the tune, and the easier levels keep the beat and drop the detail. Pick the whole song, or just its guitar, bass, drums or vocals: the first time, the song is taken apart in the background, which takes 10 to 20 seconds. It works with your own files only, because streams cannot be read ahead.
+**Game** (or G) turns the song you picked into a five-lane rhythm game. It works with your own files only, because streams cannot be read ahead.
+
+The guitar, bass and drum notes come from networks that learned from charts people made by hand. **Built with [Autochart](https://github.com/dvar0/autochart).** They run on your PC after one download of 1.6 GB, offered in the game's menu. The first instrument of a song then takes 15 to 25 seconds on a gaming graphics card (35 or more without one), and the others are quicker. **Remove them** under Output frees the space.
+
+Without that download, and always for vocals, Faceplate uses simpler notes of its own. It takes the song apart, finds the struck notes, the beat and the tune, and gives bars that sound alike the same notes.
 
 - Keys are A S J K L and can be changed.
 - Stars fill the power bar. From half full, Space doubles the score until it runs out.
-- **Strum** plays like a guitar: hold the frets and strum with the up or down arrow. Notes with a plain white top and no black ring can be hammered on or pulled off without a strum.
+- **Strum** plays like a guitar: hold the frets and strum with the up or down arrow. Notes with a plain white top and no black ring can be hammered on or pulled off without a strum. A purple bar across the neck is an open note: strum it with no fret held.
 - **Lefty flip** mirrors the neck. **Camera** sets how far you look down on it, and is on the pause screen too, where you can see it change.
 - **Calibrate** measures how late your sound and your screen are: tap along to clicks, then to notes, and check or adjust the two numbers before saving.
 - Guitar controllers are recognised by themselves when Windows sees them as one. Tilt or Back sets off the power, and the whammy bar fills it on held stars. **Set up controller** teaches Faceplate any other kind.
@@ -62,6 +66,15 @@ The pieces on the frame react to the music, and each theme brings its own visual
 The skull in Hive sings along. Faceplate separates the voice from each song once, in the background, with [Spleeter](https://github.com/deezer/spleeter) (MIT, in the [ONNX conversion](https://huggingface.co/Best-Practice/spleeter-4stems-onnx) by Best-Practice, Apache-2.0), and keeps only how open the mouth should be. Streams cannot be looked at ahead, so there it follows the middle of the mix and the timed lyrics.
 
 Hive, Lazy tabby, Deep space and Dash 2001 use artwork modelled in Blender by `art/make_skins.py`. The notes and buttons in the game come from `art/make_gems.py`. Run `art/render.ps1` to render them again.
+
+## Licences of the game's notes
+
+- [Autochart](https://github.com/dvar0/autochart)'s engine is AGPL-3.0. Faceplate ships it unchanged and runs it as a separate program. `build.ps1` pins the version, and its licences sit beside it in `notes/engine`.
+- Its networks, Fretformer 3, are under the Fretformer 3 Model License 1.0: **non-commercial use only**, with "Built with Autochart" shown.
+- The beat finder is md_beat_this by Francesco Foscarin, Filip Korzeniowski and Richard Vogl (Moises AI), under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), converted to ONNX.
+- They run on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and [Node.js](https://nodejs.org) (MIT).
+
+So Faceplate with these notes must stay free: no selling it, and no ads in it.
 
 ## Layout
 

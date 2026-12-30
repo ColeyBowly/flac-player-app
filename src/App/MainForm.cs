@@ -23,7 +23,7 @@ sealed partial class MainForm : Form
     readonly SemaphoreSlim _waveGate = new(2); CancellationTokenSource _closing = new();
     EngineSettings _cfg; VisualFeed? _feed; MediaKeys? _keys; string[] _args; bool _loaded, _mini, _full, _scanning, _scanAgain; Rectangle _normal; bool _wasMax; string _lastStatus = "";
     int _saveIn;
-    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env;
+    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env;
 
     public MainForm(string[] args)
     {
@@ -31,7 +31,7 @@ sealed partial class MainForm : Form
         // The first run starts quiet: direct output bypasses the Windows volume, so full scale could be very loud.
         // Direct is something to choose, because it silences every other program on the device.
         _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20, Mode = OutputMode.Shared };
-        _streams = [new(this, StreamSite.Spotify), new(this, StreamSite.Apple)]; _stream = _streams[0]; foreach (var s in _streams) s.Changed += () => StreamChanged(s); var models = Path.Combine(AppContext.BaseDirectory, "models"); _chart = new(_files, new(models)); _voice = new(models, _files);
+        _streams = [new(this, StreamSite.Spotify), new(this, StreamSite.Apple)]; _stream = _streams[0]; foreach (var s in _streams) s.Changed += () => StreamChanged(s); var models = Path.Combine(AppContext.BaseDirectory, "models"); _chart = new(_files, new(models), _notes); _voice = new(models, _files);
         _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id]);
         var session = Store.Load<SessionFile>("session.json");
         _library.PruneLoose(t => session.Ids.Contains(t.Id) || _lists.Playlists.Any(p => p.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase)));
@@ -79,7 +79,7 @@ sealed partial class MainForm : Form
         _feed = new(_engine, v);
         _keys = new(Handle, b => Ui(() => { switch (b) { case SystemMediaTransportControlsButton.Play: if (_streamActive ? _stream.Now is { Playing: false } : _engine.Status.State != PlayState.Playing) Transport("toggle"); break; case SystemMediaTransportControlsButton.Pause: if (_streamActive) Transport("pause"); else _engine.Pause(); break; case SystemMediaTransportControlsButton.Next: Transport("next"); break; case SystemMediaTransportControlsButton.Previous: Transport("prev"); break; case SystemMediaTransportControlsButton.Stop: _queue.Stop(); break; } }));
         v.Navigate("https://faceplate.example/index.html");
-        _tick.Start(); _updates.Changed += () => Ui(() => Send("update", _updates.View)); _lookAgain.Tick += (_, _) => LookForUpdate(false); _lookAgain.Start();
+        _tick.Start(); _updates.Changed += () => Ui(() => Send("update", _updates.View)); _notes.Changed += () => Ui(() => Send("notes", _notes.View)); _lookAgain.Tick += (_, _) => LookForUpdate(false); _lookAgain.Start();
     }
 
     void Serve(CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
@@ -170,7 +170,7 @@ sealed partial class MainForm : Form
             case "init":
                 _loaded = true; _lastStatus = ""; _feed!.Post(_web.CoreWebView2);
                 PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); PushStream(); Watch(); _ = ScanAsync();
-                Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
+                Send("notes", _notes.View); Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
                 if (_args.Length > 0) { var files = _args; _args = []; _ = OpenFiles(files); }
                 return new { prefs = _settings.Prefs, engine = _cfg };
             case "updateCheck": LookForUpdate(true); return null;
@@ -225,7 +225,11 @@ sealed partial class MainForm : Form
             }
             case "ticks": _queue.PlayAside(await Task.Run(Chart.Ticks)); return null;
             case "guitar": return Controllers.Guitar();
-            case "chart": { var t = Find(); var shown = -1; return await _chart.Json(t, Enum.Parse<Chart.Part>(Str("part"), true), v => { var now = (int)(v * 50); if (now != shown) { shown = now; Ui(() => Send("splitting", new { id = t.Id, v })); } }, _closing.Token); }
+            case "notesGet": { var first = Str("part"); _ = Task.Run(() => _notes.Get(first, _closing.Token)); return null; }
+            case "notesCancel": _notes.Cancel(); return null;
+            case "notesRemove": await _notes.Remove(); return null;
+            case "autochartSite": OpenWeb("https://github.com/dvar0/autochart"); return null;
+            case "chart": { var t = Find(); var shown = -1; return await _chart.Json(t, Enum.Parse<Chart.Part>(Str("part"), true), Math.Clamp(Int("level"), 0, 3), v => { var now = (int)(v * 50); if (now != shown) { shown = now; Ui(() => Send("splitting", new { id = t.Id, v })); } }, _closing.Token); }
             case "waveform": return await Waveform(Find());
             case "verify": { var t = Find(); return await Task.Run(() => _files.Verify(t.Path, _closing.Token)); }
             case "reveal": System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Find().Path}\""); return null;

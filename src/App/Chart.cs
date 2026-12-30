@@ -7,15 +7,25 @@ using Faceplate.Engine;
 namespace Faceplate.App;
 
 /// <summary>Turns a song into notes to play along to: finds every struck note, the beat under them, and how high each one sits.</summary>
-sealed class Chart(IAudioFiles files, Stems stems)
+sealed class Chart(IAudioFiles files, Stems stems, NoteMaker? maker = null)
 {
     public enum Part { Everything, Guitar, Bass, Drums, Vocals }
     /// <summary>In lanes: this note can be hammered on or pulled off, without a new strum.</summary>
     public const int Slur = 32;
+    /// <summary>In lanes: strummed with no fret held.</summary>
+    public const int Open = 64;
     /// <summary>One note: seconds, lanes as bits, seconds held (0 for a tap).</summary>
     public readonly record struct Note(double At, int Lanes, double Held);
     /// <summary>Levels run from easy to expert. Each is time, lanes, hold, time, lanes, hold and so on.</summary>
-    public sealed record Map(double Bpm, double[] Beats, int Bar, double[][] Levels);
+    public sealed record Map(double Bpm, double[] Beats, int Bar, double[]?[] Levels)
+    {
+        /// <summary>The beats that start a bar, where that is known. Without it every fourth one does.</summary>
+        public int[]? Bars { get; init; }
+        /// <summary>Runs of power notes as start, end, start, end, in seconds.</summary>
+        public double[]? Stars { get; init; }
+        /// <summary>Written by Autochart, for one level only.</summary>
+        public bool Made { get; init; }
+    }
     public const int Rate = 44100, Size = 2048, Hop = 441, Longest = 15 * 60; public const double Step = (double)Hop / Rate; const int Version = 3;
     public static readonly int[] Lanes = [3, 4, 5, 5];
     readonly SemaphoreSlim _one = new(1, 1);
@@ -23,8 +33,15 @@ sealed class Chart(IAudioFiles files, Stems stems)
     static string Cached(Track t, Part part) => Path.Combine(Store.CacheDir("charts"), Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{Version}|{t.Path}|{t.Size}|{t.Modified}")))[..24] + (part == Part.Everything ? "" : "-" + part.ToString().ToLowerInvariant()) + ".json");
 
     /// <summary>The map for one part of a song. The first time anything but the whole song is asked for, all four instruments are made together.</summary>
-    public async Task<string> Json(Track t, Part part, Action<double> progress, CancellationToken stop)
+    public async Task<string> Json(Track t, Part part, int level, Action<double> progress, CancellationToken stop)
     {
+        var name = part.ToString().ToLowerInvariant();
+        if (t.Dur <= Longest && maker?.Can(name) == true)
+        {
+            var made = Cached(t, part)[..^5] + $"-{level}-f3.json"; if (File.Exists(made)) return await File.ReadAllTextAsync(made, stop);
+            try { var map = await maker.Write(t.Path, $"{t.Path}|{t.Size}|{t.Modified}", name, level, progress, stop); await File.WriteAllTextAsync(made, JsonSerializer.Serialize(map, Store.Json), stop); return await File.ReadAllTextAsync(made, stop); }
+            catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or FormatException or KeyNotFoundException or System.ComponentModel.Win32Exception) { Store.Log($"Notes: {e.Message}"); }
+        }
         if (t.Dur > Longest) throw new InvalidOperationException("The game works with songs up to 15 minutes long.");
         if (part != Part.Everything && !stems.Ready) throw new InvalidOperationException("This copy of Faceplate cannot take songs apart. Installing it again should fix that.");
         var file = Cached(t, part); await _one.WaitAsync(stop);

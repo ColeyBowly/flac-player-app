@@ -37,6 +37,12 @@ Type: filesandordirs; Name: "{app}\ui"
 Type: files; Name: "{app}\install.ps1"
 Type: files; Name: "{app}\models\*.onnx"
 
+Type: filesandordirs; Name: "{app}\notes"
+
+[UninstallDelete]
+; The networks that write the game's notes were fetched later, and are far too big to leave behind.
+Type: filesandordirs; Name: "{localappdata}\Faceplate\notes"
+
 [Files]
 Source: "publish\Faceplate\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: recursesubdirs ignoreversion
 

@@ -34,6 +34,10 @@ jobs:
         with:
           path: models
           key: spleeter-4stems-fp16
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: notes/engine
+          key: autochart-${{ hashFiles('build.ps1') }}
       - name: Build
         run: ./build.ps1 -Version $env:VERSION
       - name: Test
