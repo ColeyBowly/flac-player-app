@@ -1,0 +1,93 @@
+using System.Runtime.InteropServices;
+
+using Faceplate.Engine;
+
+namespace Faceplate.App;
+
+/// <summary>
+/// Listens to the sound one program is playing, for the visualizers and for playing it on through Direct.
+/// Keeps a few seconds in memory and never stores or sends it.
+/// </summary>
+sealed unsafe class ProcessAudio : IDisposable, ILiveSource
+{
+    readonly float[] _ring = new float[Frames * 2]; const int Frames = 262144; long _written, _read; volatile bool _live; volatile bool _stop; public readonly int Pid; public string? Error { get; private set; }
+
+    public int Rate { get; } public string Name => "Spotify";
+    public ProcessAudio(int pid, int rate = 48000) { Pid = pid; Rate = rate; new Thread(Run) { IsBackground = true, Name = "Program audio" }.Start(); }
+
+    /// <summary>Starts handing the sound over in order. With catchUp, goes back to where the sound began, up to a second and a half ago.</summary>
+    public void Begin(bool catchUp)
+    {
+        _live = true; var end = Volatile.Read(ref _written); _read = end; if (!catchUp) return;
+        for (var i = Math.Max(0, end - Rate * 3); i < end; i++) if (_ring[i & (_ring.Length - 1)] != 0) { _read = i & ~1L; return; }
+    }
+    public void End() => _live = false;
+    /// <summary>Whether anything but silence came through lately.</summary>
+    public bool Heard { get { var end = Volatile.Read(ref _written); for (var i = Math.Max(0, end - Rate); i < end; i++) if (_ring[i & (_ring.Length - 1)] != 0) return true; return false; } }
+    int ILiveSource.Read(Span<float> stereo)
+    {
+        var end = Volatile.Read(ref _written); if (end - _read > _ring.Length - Rate) _read = end - Rate; // fell far behind
+        var n = (int)Math.Min(stereo.Length & ~1, end - _read); for (var i = 0; i < n; i++) stereo[i] = _ring[(_read + i) & (_ring.Length - 1)];
+        _read += n; return n / 2;
+    }
+
+    public int Read(Span<float> stereo)
+    {
+        var end = Volatile.Read(ref _written); var from = end - stereo.Length;
+        for (var i = 0; i < stereo.Length; i++) { var p = from + i; stereo[i] = p < 0 ? 0 : _ring[p & (_ring.Length - 1)]; }
+        return Rate;
+    }
+
+    void Run()
+    {
+        IAudioClient? client = null; ICapture? capture = null; using var ready = new AutoResetEvent(false);
+        try
+        {
+            var p = stackalloc int[3] { 1, Pid, 0 }; // process loopback, target, include its child processes
+            var v = new PropVariant { Type = 65, Size = 12, Data = (nint)p }; var done = new Completed();
+            Marshal.ThrowExceptionForHR(ActivateAudioInterfaceAsync("VAD\\Process_Loopback", typeof(IAudioClient).GUID, v, done, out var op));
+            if (!done.Signal.WaitOne(5000)) throw new TimeoutException("Windows did not answer.");
+            op.GetActivateResult(out var hr, out var o); Marshal.ThrowExceptionForHR(hr); client = (IAudioClient)o;
+            var f = new WaveFormat { Tag = 3, Channels = 2, Rate = Rate, ByteRate = Rate * 8, Align = 8, Bits = 32 };
+            Marshal.ThrowExceptionForHR(client.Initialize(0, 0x20000 | 0x40000 | 0x80000000 | 0x08000000, 200000, 0, f, 0));
+            client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle()); client.GetService(typeof(ICapture).GUID, out var s); capture = (ICapture)s; client.Start();
+            var quiet = 0;
+            while (!_stop)
+            {
+                // Windows sends nothing while the program is silent, so fill in the silence.
+                if (!ready.WaitOne(40)) { if (!_live && ++quiet < 40) Push(null, Rate / 25); continue; }
+                quiet = 0;
+                while (!_stop && capture.GetNextPacketSize(out var n) == 0 && n > 0)
+                {
+                    if (capture.GetBuffer(out var data, out n, out var flags, out _, out _) != 0) break;
+                    Push((flags & 2) != 0 ? null : (float*)data, n); capture.ReleaseBuffer(n);
+                }
+            }
+            client.Stop();
+        }
+        catch (Exception e) { Error = e.Message; Store.Log($"Program audio: {e.Message}"); }
+        finally { if (capture != null) Marshal.ReleaseComObject(capture); if (client != null) Marshal.ReleaseComObject(client); }
+    }
+    void Push(float* data, int frames)
+    {
+        var at = _written; for (var i = 0; i < frames * 2; i++) _ring[(at + i) & (_ring.Length - 1)] = data == null ? 0 : data[i];
+        Volatile.Write(ref _written, at + frames * 2);
+    }
+    public void Dispose() => _stop = true;
+
+    [ComVisible(true)] sealed class Completed : ICompleted { public readonly ManualResetEvent Signal = new(false); public void ActivateCompleted(IOperation op) => Signal.Set(); }
+    [StructLayout(LayoutKind.Sequential)] struct PropVariant { public ushort Type, R1, R2, R3; public int Size; public nint Data; }
+    [StructLayout(LayoutKind.Sequential, Pack = 2)] struct WaveFormat { public ushort Tag, Channels; public int Rate, ByteRate; public ushort Align, Bits, Extra; }
+    [DllImport("mmdevapi", CharSet = CharSet.Unicode)] static extern int ActivateAudioInterfaceAsync(string device, in Guid iid, in PropVariant p, ICompleted handler, out IOperation op);
+    [ComImport, Guid("41D949AB-9862-444A-80F6-C261334DA5EB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICompleted { void ActivateCompleted(IOperation op); }
+    [ComImport, Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IOperation { void GetActivateResult(out int hr, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+    [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int mode, uint flags, long duration, long period, in WaveFormat f, nint session);
+        void GetBufferSize(out int n); void GetStreamLatency(out long l); void GetCurrentPadding(out int n); [PreserveSig] int IsFormatSupported(int mode, in WaveFormat f, nint closest);
+        void GetMixFormat(out nint f); void GetDevicePeriod(out long a, out long b); void Start(); void Stop(); void Reset(); void SetEventHandle(nint h); void GetService(in Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+    }
+    [ComImport, Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ICapture { [PreserveSig] int GetBuffer(out nint data, out int frames, out int flags, out long pos, out long qpc); [PreserveSig] int ReleaseBuffer(int n); [PreserveSig] int GetNextPacketSize(out int n); }
+}

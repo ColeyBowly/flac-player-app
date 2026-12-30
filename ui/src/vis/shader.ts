@@ -103,3 +103,50 @@ void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; float r=length(q), th=atan(q.x,q
   float k=smoothstep(.006,.0015,abs(d));
   if(d>0.){ k+=exp(-d/(.03+s*s*.42))*(.3+s*.8)*(.4+rays); k+=.05*(.5+bass)*exp(-d*5.); }
   float star=step(.9975,h21(floor(q*R.y/3.)))*smoothstep(.0,.3,d)*(.15+treb*.6); o=vec4(ramp(k+star),1); }`);
+
+export const warp = shader('warp', 'Starfield', 'Stars that jump to light speed with the bass', ['gain', 'fall', 'detail'], SAMPLE + `
+void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; q+=.06*vec2(sin(T*.4),cos(T*.31)); float r=length(q)+1e-4, a=atan(q.y,q.x)/6.28318+.5, k=0.;
+  for(float l=0.;l<4.;l++){ float n=floor(50.+detail*110.+l*37.), c=floor(a*n), h=h21(vec2(c,l*7.3)), h2=h21(vec2(c+3.1,l*3.7));
+    float z=fract(h+T*(.22+h2*.3)), rad=.03/(1.02-z)-.02, len=(.012+bass*.16)*(.2+z)*rad*6., w=abs(fract(a*n)-.5)/n*6.28*r;
+    float body=smoothstep(rad+.003,rad,r)*smoothstep(rad-len-.004,rad-len*.2,r), e=sp(h2,0.);
+    k+=body*smoothstep(.0012+z*.0035,.0,w)*(.35+z*.6+e*.7); }
+  k+=exp(-r*14.)*(.10+bass*.5)+fbm(q*2.2+T*.05)*.10*(.3+mid); o=vec4(ramp(k*smoothstep(0.,.16,gl_FragCoord.x/R.x)),1); }`);
+
+export const hive = shader('hive', 'Honeycomb', 'Living cells that pass each sound outward', ['gain', 'fall', 'detail'], SAMPLE + `
+void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; q.y+=.03*sin(q.x*3.+T*.5); float n=7.+detail*12.; vec2 p=q*n, s=vec2(1,1.7320508), a=mod(p,s)-s*.5, b=mod(p-s*.5,s)-s*.5, g=dot(a,a)<dot(b,b)?a:b, id=p-g;
+  vec2 e=abs(g); float edge=.5-max(e.x,dot(e,vec2(.5,.8660254))), px=n/R.y, d=length(id)/n, m=abs(atan(id.x,-id.y+.0001))/3.14159, rnd=h21(floor(id*4.+.5)+7.);
+  float v=sp(.04+m*.8,min(2.+d*26.+rnd*2.,90.)); v*=v; float k=clamp(v*max(.35,1.15-d*.35)+bass*bass*.5*exp(-d*d*9.),0.,1.);
+  float wall=smoothstep(.05,.05+px*1.5,edge), dome=smoothstep(.0,.42,edge), rim=smoothstep(.13,.06,edge)*wall, shine=smoothstep(.16,.02,length(g-vec2(-.17,.2)))*wall;
+  vec3 c=mix(cg*.55,cg+cw*.05,wall); c=mix(c,ramp(.12+k*.95),wall*k*(.35+.65*dome)); c+=cw*rim*(.05+k*.35)+mix(cw,vec3(1),.4)*shine*(.05+k*.3);
+  c+=ch*(1.-wall)*exp(-abs(d-(1.-beat)*1.1)*9.)*beat*.8; o=vec4(mix(cg,c/(1.+.35*d*d),smoothstep(0.,.1,gl_FragCoord.x/R.x)),1); }`);
+
+export const yarn = shader('yarn', 'Yarn', 'Strands of wool strummed by the music, wound on a rolling ball', ['gain', 'fall', 'detail'], SAMPLE + `
+void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; float A=.5*R.x/R.y, px=1.5/R.y, rad=.27+bass*.05; vec2 bc=vec2(A-.42,-.06+beat*.02); vec3 c=cg/(1.+.25*dot(q,q)); float N=floor(4.+detail*6.);
+  for(float i=0.;i<10.;i++){ if(i>=N)break; float f=(i+.5)/N, x=(q.x+A)/max(.1,bc.x+A), fr=clamp(x,0.,1.); float v=sp(.05+f*.8,0.), w=.016-.0004*N;
+    float hold=sin(3.14159*fr), home=(f-.5)*.86, y=mix(home,bc.y+(f-.5)*rad*1.5,smoothstep(.35,1.,fr))+hold*(sin(fr*(7.+i*1.7)-T*(1.6+f)+i*2.)*(.012+v*v*.085)+sp(fr,1.)*.05*v)-hold*.03;
+    float d=q.y-y; if(x<1.05){ float sh=smoothstep(w*3.,0.,abs(d+w*1.3)); c*=1.-.35*sh; float r=abs(d)/w, m=smoothstep(1.,1.-px/w,r), tw=.5+.5*sin((q.x*1.+d*1.1)*260.+i); float fuzz=smoothstep(2.1,.9,r)*ns(vec2(q.x*160.,d*420.+i*9.))*.35;
+      vec3 k=mix(ch,cw,.15+.5*mod(i,2.)+v*.3); c=mix(c,k,fuzz*(1.-m)); c=mix(c,k*(.45+.35*tw+.35*sqrt(max(0.,1.-r*r))+v*.25),m); } }
+  vec2 s=(q-bc)/rad; float r=length(s); c*=1.-.5*smoothstep(1.35,.8,length((q-bc-vec2(.02,-.05))/rad));
+  if(r<1.03){ vec3 p=vec3(s,sqrt(max(0.,1.-r*r))); float a=T*.5; vec3 t=vec3(p.x*cos(a)+p.y*sin(a),-p.x*sin(a)+p.y*cos(a),p.z); t=vec3(t.x,t.y*.8-t.z*.6,t.y*.6+t.z*.8);
+    vec3 ax[5]=vec3[5](vec3(.8,.6,0),vec3(-.36,.48,.8),vec3(.1,-.7,.7),vec3(.9,-.3,.3),vec3(-.6,.2,-.77)); vec3 at[5]=vec3[5](vec3(-.6,.8,.1),vec3(.9,.4,.2),vec3(-.2,.1,.97),vec3(.2,-.95,.2),vec3(.1,.2,-.97)); float best=-9.; vec3 u=ax[0]; float who=0.;
+    for(int i=0;i<5;i++){ float g=dot(t,normalize(at[i]))+.1*sin(dot(t,ax[i])*9.); if(g>best){ best=g; u=normalize(ax[i]); who=float(i); } }
+    float z=dot(t,u)*13., st=fract(z)-.5, ro=sqrt(max(0.,1.-st*st*3.6)), v=sp(.06+.8*fract(floor(z)*.137+who*.21),0.); vec3 side=cross(u,t); float tw=.5+.5*sin(atan(dot(side,vec3(.3,.5,.8)),dot(side,vec3(.8,-.6,.1)))*70.+st*5.);
+    float lit=.35+.75*max(0.,dot(p,normalize(vec3(-.45,.6,.65)))); vec3 k=mix(ch,cw,.12*who+v*v*.6)*(.3+.55*ro+.18*tw)*lit*(.9+v*.4); c=mix(c,k,smoothstep(1.02,1.-px/rad,r)); }
+  o=vec4(mix(cg,c,smoothstep(0.,.09,gl_FragCoord.x/R.x)),1); }`);
+
+export const reactor = shader('reactor', 'Reactor', 'A molten orb that sends every sound down glowing pipes', ['gain', 'fall', 'detail'], SAMPLE + `
+void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; q.y+=.035; float A=.5*R.x/R.y, px=1.5/R.y, r=length(q), th=atan(q.x,-q.y), m=abs(th)/3.14159, rad=.185+bass*.035+beat*.02;
+  float fog=fbm(q*2.2+vec2(T*.12,-T*.07)); vec3 c=cg*(.7+fog*.5)+cw*fog*fog*.13;
+  vec2 p=q*(5.+detail*6.), s=vec2(1,1.7320508), a=mod(p,s)-s*.5, b=mod(p-s*.5,s)-s*.5, g=abs(dot(a,a)<dot(b,b)?a:b); float e=.5-max(g.x,dot(g,vec2(.5,.8660254))); c+=cw*smoothstep(.045,.0,e)*(.04+.35*exp(-r*5.)*(.3+bass));
+  // Pipes: what the orb hears now leaves it and travels outward.
+  for(int i=0;i<4;i++){ float f=float(i), x=abs(q.x), y0=(f-1.5)*.13, y=mix(y0,(f-1.5)*.27,smoothstep(.3,min(A,1.3),x)), d=abs(q.y-y), out_=smoothstep(.40,.43,r); if(x<.2) continue;
+    float v=sp(.08+f*.22,min(2.+(x-.3)*34.,92.)); v*=v; c=mix(c,cg*.35,smoothstep(.022,.018,d)*out_); c+=mix(cw,ch,v)*out_*(smoothstep(.0055+px,.0055,d)*(.16+v*1.1)+exp(-d*70.)*v*.5); }
+  // Rings of segments, one per band.
+  for(int i=0;i<3;i++){ float f=float(i), rr=.275+f*.052, n=48.+f*16., an=(th+T*(f==1.?-.18:.12))/6.28318*n, w=.013-.002*f, seg=smoothstep(.0,.06,.42-abs(fract(an)-.5)), v=sp(clamp(m*.6+f*.18,0.,1.),0.); v*=v; float d=abs(r-rr); c+=ramp(.25+v)*smoothstep(w+px,w,d)*seg*(.10+v*1.0)+cw*exp(-d*60.)*v*.16; }
+  // Sparks jumping from the orb to the rings.
+  for(int i=0;i<4;i++){ float f=float(i), at=h21(vec2(f,floor(T*2.6+f*.37)))*6.28318-3.14159, j=(ns(vec2(r*26.,T*9.+f*31.))-.5)*.55, d=abs(mod(th-at-j+3.14159,6.28318)-3.14159)*r; c+=ch*exp(-d*190.)*smoothstep(rad*.9,rad,r)*smoothstep(.40,.27,r)*min(1.,beat*.9+treb*.6); }
+  c+=cw*exp(-max(0.,r-rad)*13.)*(.16+bass*.55);
+  float wob=rad*(1.+(ns(vec2(th*2.2+9.,T*1.6))-.5)*.10*(1.-m)*(.4+bass*2.)), k=r/wob;
+  if(k<1.02){ float z=sqrt(max(0.,1.-k*k)); vec3 n=vec3(q/wob,z); float t=T*.45; vec2 u=vec2(n.x*cos(t)+n.z*sin(t),n.y)*1.7+vec2(0,z*.6); float w=fbm(u*1.6+vec2(T*.25,0)), v=fbm(u*1.9+w*2.6-vec2(0,T*.3)); v=smoothstep(.28,.78,v+bass*.14);
+    vec3 o_=mix(cg*.9+cw*.12,cw*vec3(.62,.95,.35),smoothstep(.0,.5,v)); o_=mix(o_,mix(ch,vec3(1),.35),smoothstep(.55,1.,v)); o_*=.35+.75*z; o_+=vec3(1)*pow(max(0.,dot(n,normalize(vec3(-.35,.55,.75)))),40.)*.5; c=mix(c,o_,smoothstep(1.,1.-px/rad,k)); }
+  o=vec4(mix(cg,c,smoothstep(0.,.08,gl_FragCoord.x/R.x)),1); }`);

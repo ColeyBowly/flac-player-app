@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { openAdd } from './add';
 import { act, playlists, say, type Track } from './state';
 
 export interface Item { label: string; run?: () => void; sub?: Item[] }
@@ -31,9 +32,7 @@ export function trackMenu(ts: Track[], extra: Item[] = []): Item[] {
     { label: 'Play', run: () => act('playTracks', { ids, start: 0 }) },
     { label: 'Play next', run: () => act('enqueue', { ids, next: true }) },
     { label: 'Add to queue', run: () => act('enqueue', { ids, next: false }) },
-    { label: 'Add to playlist…', sub: [
-      ...playlists.value.map(p => ({ label: p.name, run: () => { act('savePlaylist', { playlist: { ...p, tracks: [...p.tracks, ...ids] } }); say(`Added to ${p.name}`); } })),
-      { label: 'New playlist', run: () => { newPlaylist(ids); } }] },
+    { label: 'Add to playlists…', run: () => openAdd(ts) },
     ...(one ? [{ label: 'Show in folder', run: () => act('reveal', { id: one.id }) }] : []),
     ...(one?.codec === 'FLAC' ? [{ label: 'Check file integrity', run: async () => { say('Checking every sample…'); const r = await act('verify', { id: one.id }); if (r) say(r.message, r.match === false); } }] : []),
     ...extra,

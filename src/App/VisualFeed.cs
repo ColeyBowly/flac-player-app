@@ -10,6 +10,11 @@ sealed unsafe class VisualFeed : IDisposable
     const int Frames = 4096, Header = 64, Slot = Frames * 2 * sizeof(float);
     readonly IPlayerEngine _engine; readonly CoreWebView2SharedBuffer _buffer; readonly byte* _p; readonly Thread _thread; volatile bool _stop;
     public volatile bool Visible = true;
+    /// <summary>Set while another program is the one playing. Its position runs on from `At`.</summary>
+    /// <summary>Fills the span with the latest stereo sound and returns its sample rate.</summary>
+    public delegate int Listener(Span<float> stereo);
+    public sealed record Outside(bool Playing, double Position, double Duration, long At, VisualFeed.Listener? Audio);
+    public volatile Outside? External;
 
     public VisualFeed(IPlayerEngine engine, CoreWebView2 view)
     {
@@ -25,6 +30,7 @@ sealed unsafe class VisualFeed : IDisposable
         var ints = (int*)_p; var dbls = (double*)_p; var raw = new float[Frames * 2]; var fine = false;
         while (!_stop)
         {
+            if (External is { } x) { fine = Follow(x, fine, ints, dbls); continue; }
             var s = _engine.Status; var active = s.State == PlayState.Playing && Visible;
             if (active != fine) { if (active) timeBeginPeriod(1); else timeEndPeriod(1); fine = active; }
             dbls[2] = s.PositionSec; dbls[3] = s.DurationSec; ints[2] = (int)s.State;
@@ -44,6 +50,15 @@ sealed unsafe class VisualFeed : IDisposable
             Thread.Sleep(active ? 5 : 60);
         }
         if (fine) timeEndPeriod(1);
+    }
+    bool Follow(Outside x, bool fine, int* ints, double* dbls)
+    {
+        var active = x.Playing && Visible; if (active != fine) { if (active) timeBeginPeriod(1); else timeEndPeriod(1); }
+        dbls[2] = x.Position + (x.Playing ? System.Diagnostics.Stopwatch.GetElapsedTime(x.At).TotalSeconds : 0); if (x.Duration > 0) dbls[2] = Math.Min(dbls[2], x.Duration);
+        dbls[3] = x.Duration; ints[2] = x.Playing ? 1 : 2;
+        var slot = (ints[0] + 1) % 3; var dst = new Span<float>(_p + Header + slot * Slot, Frames * 2);
+        if (active && x.Audio is { } a) ints[1] = a(dst); else dst.Clear();
+        Volatile.Write(ref ints[0], slot); Thread.Sleep(active ? 5 : 60); return active;
     }
     public void Dispose() { _stop = true; _thread.Join(500); _buffer.Dispose(); }
     [DllImport("winmm")] static extern uint timeBeginPeriod(uint ms);

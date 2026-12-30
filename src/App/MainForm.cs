@@ -22,12 +22,15 @@ sealed partial class MainForm : Form
     readonly SemaphoreSlim _waveGate = new(2); CancellationTokenSource _closing = new();
     EngineSettings _cfg; VisualFeed? _feed; MediaKeys? _keys; string[] _args; bool _loaded, _mini, _full, _scanning, _scanAgain; Rectangle _normal; bool _wasMax; string _lastStatus = "";
     int _saveIn;
+    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Spotify _spotify; bool _spotifyActive, _spotifyWas, _localWas; CoreWebView2Environment? _env;
 
     public MainForm(string[] args)
     {
         _args = args;
         // The first run starts quiet: direct output bypasses the Windows volume, so full scale could be very loud.
-        _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20 };
+        // Direct is something to choose, because it silences every other program on the device.
+        _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20, Mode = OutputMode.Shared };
+        _spotify = new(this); _spotify.Changed += SpotifyChanged;
         _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id]);
         var session = Store.Load<SessionFile>("session.json");
         _library.PruneLoose(t => session.Ids.Contains(t.Id) || _lists.Playlists.Any(p => p.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase)));
@@ -46,18 +49,20 @@ sealed partial class MainForm : Form
         _engine.StatusChanged += () => Ui(PushStatus);
         _engine.DevicesChanged += () => Ui(PushDevices);
         _queue.Changed += () => { Send("queue", _queue.View); _saveIn = 8; };
-        _tick.Tick += (_, _) => { PushStatus(); if (_saveIn > 0 && --_saveIn == 0) SaveAll(); };
+        _queue.Starting += () => { StopPassing(); if (!_spotifyActive) return; _spotifyActive = false; if (_spotify.Now is { Playing: true }) _ = _spotify.Press("pause"); PushSpotify(); };
+        _tick.Tick += (_, _) => { PushStatus(); PassOn(); if (_saveIn > 0 && --_saveIn == 0) SaveAll(); };
         _rescan.Tick += (_, _) => { _rescan.Stop(); _ = ScanAsync(); };
         Load += async (_, _) => { try { await StartWeb(); } catch (Exception e) { Store.Log(e); MessageBox.Show(this, "Faceplate could not start its display. Install the Microsoft Edge WebView2 Runtime and try again.\n\n" + e.Message, "Faceplate"); Close(); } };
     }
 
     /// <summary>The preamp belongs to the equalizer, so switching that off must leave the signal untouched.</summary>
-    static EngineSettings ForEngine(EngineSettings s) => s with { VolumeDb = s.VolumeDb <= -100 ? double.NegativeInfinity : s.VolumeDb, PreampDb = s.EqEnabled ? s.PreampDb : 0 };
+    EngineSettings ForEngine(EngineSettings s) => s with { ReleaseOnPause = s.ReleaseOnPause || _park != null, // Spotify and files take turns with the device
+        VolumeDb = s.VolumeDb <= -100 ? double.NegativeInfinity : s.VolumeDb, PreampDb = s.EqEnabled ? s.PreampDb : 0 };
     void Ui(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }
 
     async Task StartWeb()
     {
-        var env = await CoreWebView2Environment.CreateAsync(null, Store.CacheDir("web"));
+        var env = _env = await CoreWebView2Environment.CreateAsync(null, Store.CacheDir("web"), new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
         await _web.EnsureCoreWebView2Async(env);
         var v = _web.CoreWebView2; var s = v.Settings;
         s.AreDefaultContextMenusEnabled = s.AreBrowserAcceleratorKeysEnabled = s.IsZoomControlEnabled = s.IsStatusBarEnabled = s.IsPinchZoomEnabled = s.IsSwipeNavigationEnabled = s.IsGeneralAutofillEnabled = false;
@@ -71,7 +76,7 @@ sealed partial class MainForm : Form
         v.WebMessageReceived += OnMessage;
         v.ProcessFailed += (_, e) => { Store.Log($"Display process failed: {e.ProcessFailedKind} {e.Reason}"); if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Ui(() => { _loaded = false; v.Reload(); }); };
         _feed = new(_engine, v);
-        _keys = new(Handle, b => Ui(() => { switch (b) { case SystemMediaTransportControlsButton.Play: if (_engine.Status.State != PlayState.Playing) _queue.Toggle(); break; case SystemMediaTransportControlsButton.Pause: _engine.Pause(); break; case SystemMediaTransportControlsButton.Next: _queue.Next(); break; case SystemMediaTransportControlsButton.Previous: _queue.Prev(); break; case SystemMediaTransportControlsButton.Stop: _queue.Stop(); break; } }));
+        _keys = new(Handle, b => Ui(() => { switch (b) { case SystemMediaTransportControlsButton.Play: if (_spotifyActive ? _spotify.Now is { Playing: false } : _engine.Status.State != PlayState.Playing) Transport("toggle"); break; case SystemMediaTransportControlsButton.Pause: if (_spotifyActive) Transport("pause"); else _engine.Pause(); break; case SystemMediaTransportControlsButton.Next: Transport("next"); break; case SystemMediaTransportControlsButton.Previous: Transport("prev"); break; case SystemMediaTransportControlsButton.Stop: _queue.Stop(); break; } }));
         v.Navigate("https://faceplate.example/index.html");
         _tick.Start();
     }
@@ -82,6 +87,7 @@ sealed partial class MainForm : Form
         var path = p switch
         {
             ["art", "s" or "l", var h] when h.All(char.IsAsciiHexDigit) => Library.ArtPath(p[1], h),
+            ["spotify", var h] when h.All(char.IsAsciiHexDigit) => Path.Combine(Store.CacheDir("spotify"), h + ".jpg"),
             ["bg", var f] when Path.GetFileName(f) == f => Path.Combine(Store.Data, "backgrounds", f),
             _ => null,
         };
@@ -104,9 +110,30 @@ sealed partial class MainForm : Form
     void PushStatus()
     {
         if (!_loaded) return;
-        var s = _engine.Status; var json = JsonSerializer.Serialize(s with { PositionSec = Math.Floor(s.PositionSec) }, Store.Json);
+        var s = _engine.Status; var on = s.State == PlayState.Playing;
+        if (on && !_localWas && _spotifyActive) { _spotifyActive = false; if (_spotify.Now is { Playing: true }) _ = _spotify.Press("pause"); PushSpotify(); }
+        _localWas = on; var json = JsonSerializer.Serialize(s with { PositionSec = Math.Floor(s.PositionSec) }, Store.Json);
         if (json == _lastStatus) return; _lastStatus = json;
         Send("status", s); _keys?.Show(_queue.Current, s.State);
+    }
+
+    // ---- Spotify ----
+    void SpotifyChanged()
+    {
+        var on = _spotify.Now is { Playing: true };
+        if (on && !_spotifyWas) { _spotifyActive = true; if (_engine.Status.State == PlayState.Playing) _engine.Pause(); } // the newest thing to start wins
+        if (_spotify.Now is null) _spotifyActive = false;
+        _spotifyWas = on; PushSpotify(); PassOn();
+    }
+    void PushSpotify()
+    {
+        if (_feed != null) _feed.External = _spotifyActive && _spotify.Now is { } n ? new(n.Playing, _spotify.Position, n.Duration, System.Diagnostics.Stopwatch.GetTimestamp(), _passing != null ? _direct!.ReadVisual : s => { if (_spotify.Audio is { } a) return a.Read(s); s.Clear(); return 48000; }) : null;
+        Send("spotify", new { active = _spotifyActive, now = _spotify.Now, direct = _passing != null, park = _park != null, signal = _passing != null ? _direct!.Status.Signal : null, underruns = _passing != null ? _direct!.Status.Underruns : 0 });
+    }
+    void Transport(string what, double at = 0)
+    {
+        if (_spotifyActive) { _ = _spotify.Press(what == "stop" ? "pause" : what, at); return; }
+        switch (what) { case "toggle": _queue.Toggle(); break; case "stop": _queue.Stop(); break; case "next": _queue.Next(); break; case "prev": _queue.Prev(); break; case "seek": _queue.Seek(at); break; }
     }
 
     // ---- Messages from the page ----
@@ -133,22 +160,37 @@ sealed partial class MainForm : Form
         {
             case "init":
                 _loaded = true; _lastStatus = ""; _feed!.Post(_web.CoreWebView2);
-                PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); Watch(); _ = ScanAsync();
+                PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); PushSpotify(); Watch(); _ = ScanAsync();
                 if (_args.Length > 0) { var files = _args; _args = []; _ = OpenFiles(files); }
                 return new { prefs = _settings.Prefs, engine = _cfg };
             case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; return null;
-            case "configure": _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _saveIn = 4; return null;
+            case "configure":
+            {
+                var old = _cfg; _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _direct?.Configure(ForEngine(_cfg)); _saveIn = 4;
+                if (old.Mode != _cfg.Mode || old.DeviceId != _cfg.DeviceId) { if (_cfg.Mode != OutputMode.Exclusive) StopPassing(); RetryPassing(); } return null;
+            }
             case "playTracks": _queue.PlayTracks(Ids("ids"), Int("start"), Bool("shuffle") ? true : null); return null;
             case "enqueue": _queue.Enqueue(Ids("ids"), Bool("next"), a.TryGetProperty("at", out var at) ? at.GetInt32() : null); return null;
             case "playQ": _queue.Start(Int("q")); return null;
             case "removeQ": _queue.Remove(Ids("qs").ToHashSet()); return null;
             case "moveQ": _queue.Move(Int("q"), Int("to")); return null;
             case "clearQueue": _queue.Clear(); return null;
-            case "toggle": _queue.Toggle(); return null;
-            case "stop": _queue.Stop(); return null;
-            case "next": _queue.Next(); return null;
-            case "prev": _queue.Prev(); return null;
-            case "seek": _queue.Seek(a.GetProperty("sec").GetDouble()); return null;
+            case "toggle" or "stop" or "next" or "prev": Transport(m); return null;
+            case "seek": Transport(m, a.GetProperty("sec").GetDouble()); return null;
+            case "spotifyOpen": await _spotify.Open(_env!); return null;
+            case "spotifyPlace": { int N(string k) => (int)Math.Round(a.GetProperty(k).GetDouble()); _spotify.Place(new(N("x"), N("y"), N("w"), N("h")), Bool("show")); return null; }
+            case "spotifyNav": if (Bool("back")) _spotify.Back(); else _spotify.Forward(); return null;
+            case "spotifyAccount": return _spotifyApi.View;
+            case "spotifyConnect": await _spotifyApi.Connect(Str("clientId")); Activate(); return _spotifyApi.View;
+            case "spotifyCancel": _spotifyApi.CancelSignIn(); return null;
+            case "spotifyDisconnect": _spotifyApi.Disconnect(); return null;
+            case "cableSite": OpenWeb("https://vb-audio.com/Cable/"); return null;
+            case "spotifyDashboard": OpenWeb("https://developer.spotify.com/dashboard"); return null;
+            case "spotifyShow": if (Str("uri").Split(':') is ["spotify", "track", var song] && song.All(char.IsAsciiLetterOrDigit)) OpenWeb("https://open.spotify.com/track/" + song); return null;
+            case "copyRedirect": Clipboard.SetText(SpotifyApi.Redirect); return null;
+            case "spotifyLists": return await _spotifyApi.Playlists();
+            case "spotifyMatch": { var t = Find(); return await _spotifyApi.Match(t, await Task.Run(() => Library.Isrc(t.Path))); }
+            case "spotifyAdd": return await _spotifyApi.Add([.. a.GetProperty("to").EnumerateArray().Select(l => (l.GetProperty("id").GetString()!, l.GetProperty("name").GetString() ?? ""))], a.GetProperty("uris").Deserialize<string[]>() ?? []);
             case "setShuffle": _queue.SetShuffle(Bool("on")); return null;
             case "setRepeat": _queue.SetRepeat(Enum.Parse<Repeat>(Str("mode"), true)); return null;
             case "addFolder":
@@ -157,9 +199,15 @@ sealed partial class MainForm : Form
                 return null;
             case "removeFolder": _library.RemoveFolder(Str("path")); PushLibrary(); PushLists(); Watch(); return null;
             case "rescan": _ = ScanAsync(); return null;
+            case "lyrics":
+            {
+                var t = Int("id") > 0 ? Find() : new Track { Title = Str("title"), Artist = Str("artist"), Album = Str("album"), Dur = a.GetProperty("dur").GetDouble() };
+                return await _lyrics.Find(t, Bool("online"), Bool("again"), _closing.Token);
+            }
             case "waveform": return await Waveform(Find());
             case "verify": { var t = Find(); return await Task.Run(() => _files.Verify(t.Path, _closing.Token)); }
             case "reveal": System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Find().Path}\""); return null;
+            case "addToPlaylists": return AddToPlaylists(Ids("ids"), a.GetProperty("to").Deserialize<string[]>() ?? [], a.GetProperty("create").GetString());
             case "savePlaylist": return SavePlaylist(a.GetProperty("playlist"));
             case "deletePlaylist": _lists.Playlists.RemoveAll(p => p.Id == Str("id")); SaveLists(); return null;
             case "importPlaylist": await ImportPlaylist(); return null;
@@ -247,6 +295,15 @@ sealed partial class MainForm : Form
         if (ts.Count == 0) Toast("Faceplate plays FLAC, MP3, WAV and M4A files.", true); else _queue.PlayTracks([.. ts.Select(t => t.Id)], 0);
     }
 
+    static void OpenWeb(string url) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+    /// <summary>Adds the tracks to several playlists at once, leaving out any they already have.</summary>
+    object AddToPlaylists(int[] ids, string[] to, string? create)
+    {
+        var paths = ids.Select(i => _library[i]?.Path).OfType<string>().ToList(); var into = _lists.Playlists.Where(p => to.Contains(p.Id)).ToList();
+        if (create != null) { var p = new SavedPlaylist { Id = Guid.NewGuid().ToString("n")[..10], Name = create }; _lists.Playlists.Add(p); into.Add(p); }
+        var done = into.Select(p => { var fresh = paths.Except(p.Paths, StringComparer.OrdinalIgnoreCase).ToList(); p.Paths.AddRange(fresh); return new { name = p.Name, added = fresh.Count }; }).ToList();
+        SaveLists(); return done;
+    }
     string SavePlaylist(JsonElement e)
     {
         var id = e.GetProperty("id").GetString() ?? ""; var name = e.GetProperty("name").GetString() ?? "Playlist"; var paths = (e.GetProperty("tracks").Deserialize<int[]>() ?? []).Select(i => _library[i]?.Path).OfType<string>().ToList();
@@ -274,7 +331,8 @@ sealed partial class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (_mini) _settings.MiniAt = [Left, Top];
-        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _feed?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
+        if (_passing != null && _spotify.Now?.From == "app") Task.Run(() => _spotify.Press("pause")).Wait(500); // it would play on with nobody passing its sound along
+        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _feed?.Dispose(); _spotify.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
     }
 
     // ---- Window ----

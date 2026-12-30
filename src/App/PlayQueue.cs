@@ -14,6 +14,8 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     public bool Shuffle { get; private set; }
     public Repeat Repeat { get; private set; }
     public event Action? Changed;
+    /// <summary>Raised just before a file starts or resumes, so anything else using the output can let go.</summary>
+    public event Action? Starting;
 
     public object View => new { items = _items.Select(e => new { q = e.Q, id = e.Id }), current = _current, shuffle = Shuffle, repeat = Repeat.ToString().ToLowerInvariant() };
     public Track? Current => Index is var i and >= 0 ? find(_items[i].Id) : null;
@@ -65,7 +67,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     {
         if (_items.FirstOrDefault(e => e.Q == q) is not { } e || find(e.Id) is not { } t) return;
         _current = q; _resumeAt = 0; _preloaded = null;
-        engine.Play(Source(e, t), at); Touch();
+        Starting?.Invoke(); engine.Play(Source(e, t), at); Touch();
     }
     static TrackSource Source(Entry e, Track t) => new(e.Q.ToString(), t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak);
 
@@ -91,7 +93,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
         switch (engine.Status.State)
         {
             case PlayState.Playing: engine.Pause(); break;
-            case PlayState.Paused: engine.Resume(); break;
+            case PlayState.Paused: Starting?.Invoke(); engine.Resume(); break;
             default: if (_items.Count > 0) Start(_current ?? _items[0].Q, _resumeAt); break;
         }
     }

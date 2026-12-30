@@ -38,7 +38,7 @@ internal sealed class Flac : Decoder
 
     public Flac(string path)
     {
-        file = File.OpenRead(path);
+        file = Shared(path);
         try
         {
             Codec = "FLAC";

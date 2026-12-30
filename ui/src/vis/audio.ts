@@ -14,10 +14,11 @@ export class Audio {
   rmsL = 0; rmsR = 0; peakL = 0; peakR = 0;
   bass = 0; mid = 0; treb = 0;       // 0..~1, smoothed
   beat = 0;                          // jumps to 1 on an onset, then decays
+  beats = 0;                         // how many onsets so far
   lift = 1;                          // slow automatic gain, so quiet passages still fill waveform views
   time = 0;                          // advances with the music's energy
   private re = new Float32Array(N); private im = new Float32Array(N);
-  private prevLow = 0; private avgFlux = 0.01; private since = 1;
+  private slow = 0; private armed = true; private since = 1;
 
   update(dt: number, gain: number) {
     const s = live.read(); this.rate = live.rate;
@@ -45,10 +46,14 @@ export class Audio {
     this.bass += (this.level(30, 160) * gain - this.bass) * ease;
     this.mid += (this.level(300, 2500) * gain - this.mid) * ease;
     this.treb += (this.level(4000, 12000) * gain - this.treb) * ease;
-    const low = this.level(35, 200), flux = Math.max(0, low - this.prevLow); this.prevLow = low;
-    this.avgFlux += (flux - this.avgFlux) * (1 - Math.exp(-dt * 1.5)); this.since += dt;
-    if (flux > 0.03 && flux > this.avgFlux * 3.2 && this.since > 0.2) { this.beat = 1; this.since = 0; }
-    else this.beat *= Math.exp(-dt * 5);
+    // A beat is the low end jumping above its own last quarter second. Timed in seconds, so it works the same at any frame rate.
+    const n = Math.min(N >> 1, Math.round(this.rate * 0.045)), a = 1 - Math.exp(-880 / this.rate); let y = 0, z = 0, e = 0;
+    for (let i = N - n * 2; i < N; i++) { y += (mono[i] - y) * a; z += (y - z) * a; if (i >= N - n) e += z * z; }
+    e = Math.sqrt(e / n); this.since += dt;
+    const hit = e > this.slow * 1.32 && e * this.lift > 0.03 && this.armed && this.since > 0.2;
+    if (hit) { this.beat = 1; this.beats++; this.since = 0; this.armed = false; } else this.beat *= Math.exp(-dt * 5);
+    if (e < this.slow * 1.05) this.armed = true;
+    this.slow += (e - this.slow) * (1 - Math.exp(-dt / 0.25));
     this.time += dt * (0.12 + this.mid * 0.6 + this.bass * 0.9);
   }
 

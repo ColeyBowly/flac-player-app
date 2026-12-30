@@ -19,6 +19,14 @@ internal abstract class Decoder : IDisposable
     public abstract int Read(Span<int> output);
     public abstract void Seek(long frame);
     public abstract void Dispose();
+    /// <summary>Opens a song so that rippers and tag editors can still write to it, but not while one of them is.</summary>
+    internal static FileStream Shared(string path)
+    {
+        try { new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete).Dispose(); }
+        catch (IOException e) when ((e.HResult & 0xFFFF) == 32) { throw new IOException($"{Path.GetFileName(path)} is still being written by another program. Try it again in a moment.", e); }
+        return new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    }
+    internal static Decoder Open(TrackSource track) => track.Live is { } live ? new LiveDecoder(live) : Open(track.Path);
     internal static Decoder Open(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".flac" => new Flac(path),
@@ -45,10 +53,11 @@ internal abstract class Decoder : IDisposable
 
 internal sealed class Mp3 : Decoder
 {
-    readonly MpegFile reader;
+    readonly MpegFile reader; readonly FileStream file;
     public Mp3(string path)
     {
-        reader = new MpegFile(path);
+        file = Shared(path);
+        try { reader = new MpegFile(file); } catch { file.Dispose(); throw; }
         Codec = "MP3";
         Format = new(reader.SampleRate, 32, reader.Channels, true);
         // MpegFile's length, position and sample reads all use the same
@@ -58,7 +67,7 @@ internal sealed class Mp3 : Decoder
     public override int Read(Span<int> output) =>
         reader.ReadSamples(MemoryMarshal.Cast<int, float>(output)) / Format.Channels;
     public override void Seek(long frame) => reader.Position = frame * Format.Channels * 4;
-    public override void Dispose() => reader.Dispose();
+    public override void Dispose() { reader.Dispose(); file.Dispose(); }
 }
 
 internal sealed class WaveDecoder : Decoder

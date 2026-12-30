@@ -36,4 +36,4 @@ static partial class Skins
 }
 
 /// <summary>A failure whose message is written for the user.</summary>
-sealed class UserError(string message) : Exception(message);
+class UserError(string message) : Exception(message);

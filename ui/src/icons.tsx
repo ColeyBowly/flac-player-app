@@ -5,6 +5,7 @@ const P: Record<string, string> = {
   search: 'M10.5 4a6.5 6.5 0 0 1 5.1 10.5l4.7 4.7-1.4 1.4-4.7-4.7A6.5 6.5 0 1 1 10.5 4zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',
   shuffle: 'M16 4l5 4-5 4V9h-1.6l-7 8H3v-2h3.5l7-8H16zM3 7h4.4l2 2.3L8.1 11 6.500 9H3zm9.600 7.100 1.900 2.100.7.800H16v-3l5 4-5 4v-3h-1.700l-3-3.300z', repeat: 'M7 6h10V3l5 4-5 4V8H7v4H5V8a2 2 0 0 1 2-2zm10 12H7v3l-5-4 5-4v3h10v-4h2v4a2 2 0 0 1-2 2z',
   vol: 'M4 9h4l5-4.500v15L8 15H4zm11.500-.8a5 5 0 0 1 0 7.600l-1.300-1.500a3 3 0 0 0 0-4.600zm2.600-3a9 9 0 0 1 0 13.600l-1.300-1.500a7 7 0 0 0 0-10.600z', mute: 'M4 9h4l5-4.500v15L8 15H4zm11.200-.2 1.400-1.400 5 5-1.400 1.400zM20.200 7.400l1.400 1.400-5 5-1.400-1.400z',
+  fwd: 'M13.500 5 12 6.400 16.600 11H4v2h12.600L12 17.600 13.500 19l7-7z',
   back: 'M10.500 5 12 6.400 7.400 11H20v2H7.400l4.600 4.600L10.500 19l-7-7z', more: 'M5 10h4v4H5zm5.500 0h4v4h-4zM16 10h4v4h-4z', plus: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z',
 };
 export const Icon = ({ n, s = 18 }: { n: string; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d={P[n]} /></svg>;

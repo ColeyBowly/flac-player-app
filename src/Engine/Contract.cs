@@ -10,7 +10,14 @@ public sealed record OutputDevice(string Id, string Name, bool IsDefault);
 
 /// <summary>Id is chosen by the caller and is unique per queue entry.</summary>
 public sealed record TrackSource(string Id, string Path, double? TrackGainDb = null, double? AlbumGainDb = null,
-    double? TrackPeak = null, double? AlbumPeak = null);
+    double? TrackPeak = null, double? AlbumPeak = null)
+{
+    /// <summary>Set to play sound as it arrives from another program instead of a file.</summary>
+    public ILiveSource? Live { get; init; }
+}
+
+/// <summary>Stereo sound arriving in real time. Read never blocks and returns the frames copied, 0 when none are waiting.</summary>
+public interface ILiveSource { string Name { get; } int Rate { get; } int Read(Span<float> stereo); }
 
 public sealed record EngineSettings
 {

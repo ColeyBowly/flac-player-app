@@ -1,5 +1,6 @@
 export type Finish = 'plain' | 'brushed' | 'grain' | 'wood' | 'gloss';
 export type Digits = 'seg14' | 'seg7' | 'type';
+export type Scene = 'none' | 'machine' | 'tabby' | 'space' | 'dash';
 export type Keys = 'raised' | 'flat' | 'pill';
 
 export interface Theme {
@@ -9,13 +10,14 @@ export interface Theme {
   radius: number;      // 0..20 px
   bloom: number;       // 0..1
   width: number;       // type width, 75..125
+  scene: Scene;        // rendered artwork: frame, buttons, knobs and backdrop
   fromCover: boolean;  // colours follow the playing album
   image?: string;      // file name inside the host's backgrounds folder
   imageStrength: number;
 }
 
 const t = (o: Partial<Theme> & Pick<Theme, 'id' | 'name' | 'body' | 'glass' | 'glow' | 'hot'>): Theme => ({
-  finish: 'plain', digits: 'seg14', keys: 'raised', radius: 4, bloom: 0.5, width: 100, fromCover: false, imageStrength: 0.5, ...o,
+  finish: 'plain', digits: 'seg14', keys: 'raised', radius: 4, bloom: 0.5, width: 100, scene: 'none', fromCover: false, imageStrength: 0.5, ...o,
 });
 
 export const presets: Theme[] = [
@@ -27,6 +29,10 @@ export const presets: Theme[] = [
   t({ id: 'bondi', name: 'Bondi', body: '#2aa3b5', glass: '#03303a', glow: '#eafff6', hot: '#ffa53e', finish: 'gloss', keys: 'pill', radius: 18, width: 108 }),
   t({ id: 'blacklight', name: 'Blacklight', body: '#46308c', glass: '#13062f', glow: '#ff86e3', hot: '#74f1ff', finish: 'gloss', bloom: 0.9, radius: 10 }),
   t({ id: 'pocketlcd', name: 'Pocket LCD', body: '#5a5e63', glass: '#aebd9d', glow: '#1d2a1a', hot: '#7a2413', bloom: 0, radius: 6, digits: 'seg7', width: 92 }),
+  t({ id: 'hive', name: 'Hive', scene: 'machine', body: '#3b4640', glass: '#210e0c', glow: '#ffab9c', hot: '#ff4b38', digits: 'seg7', keys: 'flat', radius: 3, width: 88, bloom: 0.6 }),
+  t({ id: 'tabby', name: 'Lazy tabby', scene: 'tabby', body: '#f2b066', glass: '#2c1408', glow: '#ffd089', hot: '#ff8a4c', digits: 'type', keys: 'flat', radius: 12, width: 110 }),
+  t({ id: 'space', name: 'Deep space', scene: 'space', body: '#161d38', glass: '#040814', glow: '#b3e0ff', hot: '#ff9c4a', keys: 'flat', radius: 8, bloom: 0.7 }),
+  t({ id: 'dash', name: 'Dash 2001', scene: 'dash', body: '#12240f', glass: '#041003', glow: '#a9ec6c', hot: '#dcff4a', digits: 'type', keys: 'flat', radius: 14, width: 106, bloom: 0.8 }),
   t({ id: 'cover', name: 'Album cover', body: '#4a5058', glass: '#0c1014', glow: '#dfe8f0', hot: '#ffb066', finish: 'grain', keys: 'flat', radius: 8, fromCover: true, digits: 'type' }),
 ];
 
@@ -78,7 +84,7 @@ export function applyTheme(th: Theme) {
   set('--image', th.image ? `url("https://media.faceplate/bg/${encodeURIComponent(th.image)}")` : 'none');
   set('--imageon', String(th.image ? th.imageStrength : 0));
   const d = document.documentElement.dataset;
-  d.finish = th.finish; d.keys = th.keys; d.digits = th.digits; d.tone = darkBody ? 'dark' : 'light';
+  d.scene = th.scene ?? 'none'; d.finish = th.finish; d.keys = th.keys; d.digits = th.digits; d.tone = darkBody ? 'dark' : 'light';
 }
 
 /** Picks theme colours out of album art. */
@@ -121,6 +127,7 @@ export function parseTheme(text: string): Theme {
     finish: one<Finish>(o.finish, ['plain', 'brushed', 'grain', 'wood', 'gloss'], base.finish),
     digits: one<Digits>(o.digits, ['seg14', 'seg7', 'type'], base.digits),
     keys: one<Keys>(o.keys, ['raised', 'flat', 'pill'], base.keys),
+    scene: one<Scene>(o.scene, ['none', 'machine', 'tabby', 'space', 'dash'], 'none'),
     radius: num(o.radius, 0, 20, 4), bloom: num(o.bloom, 0, 1, 0.5), width: num(o.width, 75, 125, 100),
     fromCover: o.fromCover === true, imageStrength: 0.5,
   };

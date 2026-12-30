@@ -142,8 +142,10 @@ internal sealed class Wasapi : ISink
             {
                 try
                 {
-                    Open(device, input, settings.BufferMs, true);
-                    return;
+                    // Another program, or our own last track, may be a moment away from letting go.
+                    for (var started = Stopwatch.GetTimestamp(); ;)
+                        try { Open(device, input, settings.BufferMs, true); return; }
+                        catch (COMException e) when ((uint)e.HResult == 0x8889000A && Stopwatch.GetElapsedTime(started).TotalMilliseconds < 1200) { Release(); Thread.Sleep(60); }
                 }
                 catch (Exception e) when (e is COMException or NotSupportedException or ArgumentException)
                 {

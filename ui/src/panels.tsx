@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setVis, side, status, theme } from './state';
+import { spotify, act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setTheme, setVis, side, status, theme } from './state';
 import { parseTheme, presets, type Theme } from './theme';
 import { Icon } from './icons';
 import { openMenu, newPlaylist, trackMenu } from './menu';
@@ -7,6 +7,7 @@ import { visuals } from './vis';
 import { loadMilkdrop, milkNow } from './vis/milkdrop';
 import { nextPreset } from './glass';
 import { signal } from '@preact/signals';
+import { LyricsPanel } from './lyrics';
 
 const milkName = signal(''); milkNow.changed = n => (milkName.value = n);
 
@@ -61,6 +62,7 @@ function Visuals() {
       <input type="search" placeholder={`Find in ${names.length} presets`} aria-label="Find a Milkdrop preset" value={q} onInput={e => setQ(e.currentTarget.value)} />
       <div class="presets scroll">{shown.map(n => <button key={n} aria-pressed={n === milkName.value} onClick={() => setVis({ milkPreset: n })}>{n}</button>)}</div>
       <p class="note">Some Milkdrop presets flash quickly.</p></>}
+    <Check label="Match the theme" note="The sculpted themes each bring their own visualizer. Faceplate remembers the one you pick for each theme." value={prefs.value.visByTheme} on={visByTheme => setPrefs({ visByTheme })} />
     <Choice label="Frame rate" value={String(o.fps)} options={[['0', 'Match screen'], ['60', '60'], ['30', '30']]} on={v => setVis({ fps: +v })} />
     <div class="actions"><button class="btn go" onClick={() => act('window', { cmd: 'full' })}>Full screen</button></div></div>;
 }
@@ -68,16 +70,17 @@ function Visuals() {
 const Color = ({ label, value, on }: { label: string; value: string; on: (v: string) => void }) => <label class="swatch"><input type="color" value={value} onInput={e => on(e.currentTarget.value)} /><span>{label}</span></label>;
 function Themes() {
   const b = baseTheme.value, th = theme.value, own = prefs.value.custom.some(t => t.id === b.id);
-  const add = (t: Theme) => { setPrefs({ custom: [...prefs.value.custom, t], themeId: t.id }); say(`Added ${t.name}`); };
+  const add = (t: Theme) => { setTheme(t.id, { custom: [...prefs.value.custom, t] }); say(`Added ${t.name}`); };
   const importIt = async () => { const r = await act('importTheme'); if (!r) return; try {
     if (r.kind === 'skin') add({ ...presets[3], id: 'u' + Date.now().toString(36), name: r.name, body: r.body, glass: r.glass, glow: r.glow, hot: r.hot }); else add(parseTheme(r.text)); } catch (e) { say((e as Error).message, true); } };
-  return <div class="panel scroll"><div class="themes">{allThemes.value.map(t => <button key={t.id} aria-pressed={t.id === b.id} style={{ background: t.body, borderRadius: Math.min(12, t.radius) + 'px' }} title={t.name} onClick={() => setPrefs({ themeId: t.id })}><i style={{ background: t.glass, borderRadius: Math.min(6, t.radius / 2) + 'px' }}>{[5, 9, 7, 12, 8, 4].map((h, i) => <b key={i} style={{ height: h + 'px', background: h > 10 ? t.hot : t.glow }} />)}</i><span>{t.name}</span></button>)}</div>
-    {own && <div class="inline"><input value={b.name} aria-label="Theme name" maxLength={40} onChange={e => editTheme({ name: e.currentTarget.value.trim() || b.name })} /><button class="btn" onClick={() => { setPrefs({ custom: prefs.value.custom.filter(t => t.id !== b.id), themeId: presets[0].id }); }}>Delete theme</button></div>}
+  return <div class="panel scroll"><div class="themes">{allThemes.value.map(t => <button key={t.id} aria-pressed={t.id === b.id} data-art={t.scene} style={{ backgroundColor: t.body, borderRadius: Math.min(12, t.radius) + 'px' }} title={t.name} onClick={() => setTheme(t.id)}><i style={{ background: t.glass, borderRadius: Math.min(6, t.radius / 2) + 'px' }}>{[5, 9, 7, 12, 8, 4].map((h, i) => <b key={i} style={{ height: h + 'px', background: h > 10 ? t.hot : t.glow }} />)}</i><span>{t.name}</span></button>)}</div>
+    {own && <div class="inline"><input value={b.name} aria-label="Theme name" maxLength={40} onChange={e => editTheme({ name: e.currentTarget.value.trim() || b.name })} /><button class="btn" onClick={() => { setTheme(presets[0].id, { custom: prefs.value.custom.filter(t => t.id !== b.id) }); }}>Delete theme</button></div>}
     {!own && <p class="note">Change anything below to start your own version of {b.name}.</p>}
     <div class="swatches"><Color label="Body" value={th.body} on={body => editTheme({ body, fromCover: false })} /><Color label="Glass" value={th.glass} on={glass => editTheme({ glass, fromCover: false })} /><Color label="Glow" value={th.glow} on={glow => editTheme({ glow, fromCover: false })} /><Color label="Peaks" value={th.hot} on={hot => editTheme({ hot, fromCover: false })} /></div>
     <Check label="Take colors from the album cover" value={b.fromCover} on={fromCover => editTheme({ fromCover })} />
-    <Choice label="Finish" value={b.finish} options={[['plain', 'Plain'], ['brushed', 'Brushed'], ['grain', 'Textured'], ['wood', 'Wood'], ['gloss', 'Gloss']]} on={finish => editTheme({ finish })} />
-    <Choice label="Buttons" value={b.keys} options={[['raised', 'Raised'], ['flat', 'Flat'], ['pill', 'Rounded']]} on={keys => editTheme({ keys })} />
+    <Choice label="Artwork" value={b.scene ?? 'none'} options={[['none', 'None'], ['machine', 'Machine'], ['tabby', 'Tabby'], ['space', 'Space'], ['dash', 'Dash']]} on={scene => editTheme({ scene })} />
+    {(b.scene ?? 'none') === 'none' && <Choice label="Finish" value={b.finish} options={[['plain', 'Plain'], ['brushed', 'Brushed'], ['grain', 'Textured'], ['wood', 'Wood'], ['gloss', 'Gloss']]} on={finish => editTheme({ finish })} />}
+    {(b.scene ?? 'none') === 'none' && <Choice label="Buttons" value={b.keys} options={[['raised', 'Raised'], ['flat', 'Flat'], ['pill', 'Rounded']]} on={keys => editTheme({ keys })} />}
     <Choice label="Clock" value={b.digits} options={[['seg14', '14-segment'], ['seg7', '7-segment'], ['type', 'Plain type']]} on={digits => editTheme({ digits })} />
     <Range label="Corners" value={b.radius} min={0} max={20} step={1} show={b.radius + ' px'} on={radius => editTheme({ radius })} /><Range label="Glow strength" value={b.bloom} min={0} max={1} on={bloom => editTheme({ bloom })} /><Range label="Letter width" value={b.width} min={75} max={125} step={1} show={b.width + '%'} on={width => editTheme({ width })} />
     <div class="actions"><button class="btn" onClick={async () => { const image = await act<string>('pickBackground'); if (image) editTheme({ image }); }}>Choose background picture</button>{b.image && <button class="btn" onClick={() => editTheme({ image: undefined })}>Remove picture</button>}</div>
@@ -87,9 +90,14 @@ function Themes() {
 }
 
 function Output() {
-  const e = engine.value, s = status.value.signal, st = status.value;
+  const e = engine.value, sp = spotify.value, st = sp.active ? { underruns: sp.underruns, clippedSamples: 0 } : status.value,
+    // Spotify's sound reaches us as Windows' own 32-bit samples, so the notes about files do not apply.
+    s = !sp.active ? status.value.signal : sp.direct && sp.signal ? { ...sp.signal, changes: ['Passed on from Spotify', ...sp.signal.changes.filter(c => !/^(Lossy source|Reduced to|Floating-point)/.test(c))] } : null, cable = sp.park;
   return <div class="panel scroll">
-    <section class="path"><h3>What your device is getting</h3>{s ? <dl><dt>File</dt><dd>{s.codec}, {s.source.bitDepth && s.lossless ? `${s.source.bitDepth}-bit, ` : ''}{kHz(s.source.sampleRate)}</dd><dt>Changes</dt><dd>{s.bitPerfect ? 'None. Every sample is untouched.' : (s.changes.length ? s.changes : ['Mixed with other Windows sound']).map(c => <div key={c}>{c}</div>)}</dd><dt>Device</dt><dd>{s.deviceName}{s.output && <div>{s.output.isFloat ? '32-bit float' : s.output.bitDepth + '-bit'}, {kHz(s.output.sampleRate)}</div>}</dd>{s.fallbackReason && <><dt>Note</dt><dd>{s.fallbackReason}</dd></>}{(st.underruns > 0 || st.clippedSamples > 0) && <><dt>Problems</dt><dd>{st.underruns > 0 && <div>{st.underruns} dropouts. Try a larger buffer.</div>}{st.clippedSamples > 0 && <div>{st.clippedSamples} clipped samples. Lower the preamp.</div>}</dd></>}</dl> : <p>Play something to see the full path from file to device.</p>}</section>
+    <section class="path"><h3>What your device is getting</h3>{s ? <dl><dt>{sp.active ? 'Source' : 'File'}</dt><dd>{s.codec}, {s.source.bitDepth && s.lossless ? `${s.source.bitDepth}-bit, ` : ''}{kHz(s.source.sampleRate)}</dd><dt>Changes</dt><dd>{s.bitPerfect ? 'None. Every sample is untouched.' : (s.changes.length ? s.changes : ['Mixed with other Windows sound']).map(c => <div key={c}>{c}</div>)}</dd><dt>Device</dt><dd>{s.deviceName}{s.output && <div>{s.output.isFloat ? '32-bit float' : s.output.bitDepth + '-bit'}, {kHz(s.output.sampleRate)}</div>}</dd>{s.fallbackReason && <><dt>Note</dt><dd>{s.fallbackReason}</dd></>}{(st.underruns > 0 || st.clippedSamples > 0) && <><dt>Problems</dt><dd>{st.underruns > 0 && <div>{st.underruns} dropouts. Try a larger buffer.</div>}{st.clippedSamples > 0 && <div>{st.clippedSamples} clipped samples. Lower the preamp.</div>}</dd></>}</dl> : <p>Play something to see the full path from file to device.</p>}</section>
+    {e.mode === 'Exclusive' && <section><h3>Spotify through Direct</h3>{cable
+      ? <><p>The Spotify tab goes through Direct by itself, with this volume, equalizer and the visualizers.</p><p style={{ marginTop: '8px' }}>For the Spotify app, open its Settings, find Playback, set Output to “CABLE Input” and leave Exclusive Mode off. Spotify will then be silent when Faceplate is closed, until you set Output back.</p></>
+      : <><p>This needs VB-Audio Cable, a free virtual output that is not the device you listen on. Restart Faceplate after installing it.</p><button class="btn" onClick={() => act('cableSite')}>Get VB-Audio Cable</button></>}</section>}
     <label class="field col"><span>Device</span><select value={e.deviceId ?? ''} onChange={ev => setEngine({ deviceId: ev.currentTarget.value || null })}><option value="">Windows default{devices.value.find(d => d.isDefault) ? ` (${devices.value.find(d => d.isDefault)!.name})` : ''}</option>{devices.value.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <Choice label="Output" value={e.mode} options={[['Exclusive', 'Direct'], ['Shared', 'Shared']]} on={mode => setEngine({ mode })} />
     <p class="note">{e.mode === 'Exclusive' ? 'Direct skips the Windows mixer for the best quality. Games, calls and other apps are silent on this device while music plays.' : 'Shared mixes with other apps. Windows may convert the sound to its own format.'}</p>
@@ -98,7 +106,7 @@ function Output() {
     <Choice label="Even out loudness" value={e.replayGain} options={[['Off', 'Off'], ['Track', 'By track'], ['Album', 'By album']]} on={replayGain => setEngine({ replayGain })} />
     <Range label="Buffer" value={e.bufferMs} min={30} max={500} step={10} show={e.bufferMs + ' ms'} on={bufferMs => setEngine({ bufferMs })} />
     <section><h3>Music folders</h3>{folders.value.map(f => <div class="folder" key={f}><span title={f}>{f}</span><button class="bare" aria-label={`Remove ${f}`} title="Remove from library" onClick={() => act('removeFolder', { path: f })}><Icon n="x" s={14} /></button></div>)}<div class="actions"><button class="btn" onClick={() => act('addFolder')}>Add folder</button><button class="btn" onClick={() => act('rescan')}>Scan again</button></div></section>
-    <section><h3>Keyboard</h3><dl class="kbd">{[['Space', 'Play or pause'], ['← →', 'Skip 5 seconds'], ['Ctrl ← →', 'Previous or next track'], ['↑ ↓', 'Volume'], ['V', 'Next visualizer'], ['N', 'Next Milkdrop preset'], ['F', 'Full screen'], ['M', 'Mini player'], ['Ctrl F', 'Search']].map(([k, d]) => <><dt>{k}</dt><dd>{d}</dd></>)}</dl></section></div>;
+    <section><h3>Keyboard</h3><dl class="kbd">{[['Space', 'Play or pause'], ['← →', 'Skip 5 seconds'], ['Ctrl ← →', 'Previous or next track'], ['↑ ↓', 'Volume'], ['V', 'Next visualizer'], ['N', 'Next Milkdrop preset'], ['L', 'Lyrics on the display'], ['F', 'Full screen'], ['M', 'Mini player'], ['Alt ← →', 'Back or forward'], ['Ctrl F', 'Search']].map(([k, d]) => <><dt>{k}</dt><dd>{d}</dd></>)}</dl></section></div>;
 }
 
-export const Side = () => { const s = side.value; return <aside class="side" aria-label={s}>{s === 'queue' ? <Queue /> : s === 'eq' ? <Equalizer /> : s === 'visual' ? <Visuals /> : s === 'theme' ? <Themes /> : <Output />}</aside>; };
+export const Side = () => { const s = side.value; return <aside class="side" aria-label={s}>{s === 'queue' ? <Queue /> : s === 'lyrics' ? <LyricsPanel /> : s === 'eq' ? <Equalizer /> : s === 'visual' ? <Visuals /> : s === 'theme' ? <Themes /> : <Output />}</aside>; };

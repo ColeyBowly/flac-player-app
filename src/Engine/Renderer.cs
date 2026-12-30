@@ -28,6 +28,7 @@ internal sealed class Feed : IDisposable
     internal readonly int Mask, Keep;
     internal readonly long First;
     internal long Written, Consumed;
+    internal LiveDecoder? Live => decoder as LiveDecoder;
     internal volatile bool Eof;
     internal volatile Plan Plan;
     internal Feed? Next;
@@ -61,7 +62,9 @@ internal sealed class Feed : IDisposable
         int n = Math.Min(Math.Min(free, Mask + 1 - start), 8192);
         if (n <= 0) return false;
         int channels = Info.Format.Channels;
+        if (Live is { } live) live.Ahead = Written - Volatile.Read(ref Consumed);
         int read = decoder.Read(Data.AsSpan(start * channels, n * channels));
+        if (read == 0 && Live != null) return false;
         if (read == 0)
         {
             if (Info.Duration == 0) Volatile.Write(ref Info.Duration, (double)(First + Written) / Info.Format.SampleRate);

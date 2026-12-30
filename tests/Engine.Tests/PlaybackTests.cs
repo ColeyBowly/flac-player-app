@@ -252,4 +252,13 @@ public class PlaybackTests
         Assert.All(sinks, sink => Assert.True(sink.Closed));
         Assert.Empty(errors);
     }
+
+    [Theory, InlineData(".flac"), InlineData(".mp3")]
+    public void SongsStayWritableWhileOpenAndHalfWrittenOnesAreRefused(string kind)
+    {
+        using var f = new Fixtures(); string path = f.Generate("share", "sine=frequency=440:duration=1", "", kind);
+        using (Decoder.Open(path)) using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) { }
+        using var ripper = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read);
+        Assert.Contains("still being written", Assert.Throws<IOException>(() => Decoder.Open(path)).Message);
+    }
 }

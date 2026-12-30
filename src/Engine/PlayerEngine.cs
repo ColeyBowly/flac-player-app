@@ -233,19 +233,19 @@ public sealed class PlayerEngine : IPlayerEngine
 
     void Start()
     {
-        var decoder = Decoder.Open(track!.Path);
+        var decoder = Decoder.Open(track!);
         try
         {
             var input = decoder.Format;
             sink = open(input, settings);
             var converter = input.SampleRate == sink.Format.Rate ? null : new Sinc(input.SampleRate, sink.Format.Rate);
-            feeding = new Feed(track, decoder, position, settings, sink, converter?.Half ?? 0);
+            feeding = new Feed(track!, decoder, position, settings, sink, converter?.Half ?? 0);
             position = (double)feeding.First / input.SampleRate;
             renderer = new Renderer(feeding, sink, converter, fadeIn);
             heard = null;
             fadeIn = false;
-            Publish(new(paused ? PlayState.Paused : PlayState.Playing, track.Id, position,
-                decoder.Duration, feeding.Plan.Path, totalUnderruns, totalClips), true);
+            Publish(new(paused ? PlayState.Paused : PlayState.Playing, track!.Id, position,
+                decoder.Duration, feeding.Plan!.Path, totalUnderruns, totalClips), true);
         }
         catch
         {
@@ -269,6 +269,7 @@ public sealed class PlayerEngine : IPlayerEngine
             }
         }) { IsBackground = true, Name = "Faceplate WASAPI" };
         rendering.Start();
+        if (feeding?.Live is { } live) live.Playing = true;
     }
 
     void Preload()
@@ -282,7 +283,7 @@ public sealed class PlayerEngine : IPlayerEngine
             Decoder? decoder = null;
             try
             {
-                decoder = Decoder.Open(requested.Path);
+                decoder = Decoder.Open(requested);
                 replacement = new(requested, decoder, 0, settings, sink!, owner.Keep, owner.Info.Format);
                 replacement.Fill();
             }
@@ -321,6 +322,7 @@ public sealed class PlayerEngine : IPlayerEngine
         int target = (int)Math.Ceiling(2d * sink!.BufferFrames * current.Info.Format.SampleRate / sink.Format.Rate) + current.Keep;
         // Decoding is hundreds of times faster than playback, so a deep start costs about a millisecond.
         if (rendering == null) target = Math.Max(target, Math.Min(current.Info.Format.SampleRate / 2, (current.Mask + 1) / 2));
+        if (rendering == null && current!.Live != null) target = LiveDecoder.Reserve(current.Info.Format.SampleRate);
         if (current.Eof || ahead >= target || rendering != null && queued?.Info.Track != next)
         {
             Preload();

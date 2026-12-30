@@ -158,6 +158,22 @@ sealed class Library
         t = t with { No = int.Parse(name.Groups[1].Value), Title = name.Groups[2].Value };
         return year.Success ? t with { Year = int.Parse(year.Groups[1].Value), Album = year.Groups[2].Value, Artist = Text(Path.GetFileName(artist)) ?? t.Artist } : t;
     }
+    /// <summary>Any words stored in the file, timed or not.</summary>
+    public static List<string> Lyrics(string path)
+    {
+        try
+        {
+            using var f = TagLib.File.Create(new SharedFile(path)); var all = new List<string>();
+            if (f.GetTag(TagLib.TagTypes.Xiph) is TagLib.Ogg.XiphComment x) foreach (var k in new[] { "SYNCEDLYRICS", "LYRICS", "UNSYNCEDLYRICS" }) all.AddRange(x.GetField(k));
+            if (!string.IsNullOrWhiteSpace(f.Tag.Lyrics)) all.Add(f.Tag.Lyrics); return all;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException) { return []; }
+    }
+    /// <summary>The recording's international code, when the file is tagged with one.</summary>
+    public static string Isrc(string path)
+    {
+        try { using var f = TagLib.File.Create(new SharedFile(path)); return f.Tag.ISRC ?? ""; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException) { return ""; }
+    }
     /// <summary>Reads without locking the file, so tag editors and other players can use it at the same time.</summary>
     sealed class SharedFile(string path) : TagLib.File.IFileAbstraction
     {
