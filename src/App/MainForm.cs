@@ -1,0 +1,349 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Faceplate.Engine;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Windows.Media;
+
+namespace Faceplate.App;
+
+sealed class SettingsFile { public EngineSettings? Engine { get; set; } public JsonElement? Prefs { get; set; } public int[]? Bounds { get; set; } public bool Maximized { get; set; } public int[]? MiniAt { get; set; } }
+sealed class SavedPlaylist { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public List<string> Paths { get; set; } = []; }
+sealed class PlaylistFile { public List<SavedPlaylist> Playlists { get; set; } = []; }
+
+sealed partial class MainForm : Form
+{
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(0x23, 0x28, 0x2f) };
+    readonly SettingsFile _settings = Store.Load<SettingsFile>("settings.json");
+    readonly PlaylistFile _lists = Store.Load<PlaylistFile>("playlists.json");
+    readonly Library _library = new(); readonly PlayerEngine _engine; readonly PlayQueue _queue; readonly AudioFiles _files = new();
+    readonly System.Windows.Forms.Timer _tick = new() { Interval = 250 };
+    readonly List<FileSystemWatcher> _watchers = []; readonly System.Windows.Forms.Timer _rescan = new() { Interval = 3000 };
+    readonly SemaphoreSlim _waveGate = new(2); CancellationTokenSource _closing = new();
+    EngineSettings _cfg; VisualFeed? _feed; MediaKeys? _keys; string[] _args; bool _loaded, _mini, _full, _scanning, _scanAgain; Rectangle _normal; bool _wasMax; string _lastStatus = "";
+    int _saveIn;
+
+    public MainForm(string[] args)
+    {
+        _args = args;
+        // The first run starts quiet: direct output bypasses the Windows volume, so full scale could be very loud.
+        _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20 };
+        _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id]);
+        var session = Store.Load<SessionFile>("session.json");
+        _library.PruneLoose(t => session.Ids.Contains(t.Id) || _lists.Playlists.Any(p => p.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase)));
+        _queue.Restore(session);
+
+        Text = "Faceplate"; Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!); BackColor = _web.DefaultBackgroundColor; AutoScaleMode = AutoScaleMode.None;
+        StartPosition = FormStartPosition.Manual; FormBorderStyle = FormBorderStyle.Sizable;
+        Controls.Add(_web);
+        var wa = Screen.PrimaryScreen!.WorkingArea; var k = DeviceDpi / 96.0; int w = Math.Min(wa.Width, (int)(1240 * k)), h = Math.Min(wa.Height, (int)(820 * k));
+        _normal = _settings.Bounds is [var x, var y, var bw, var bh] && Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new(x + 40, y, Math.Max(1, bw - 80), 30))) ? new(x, y, bw, bh) : new(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
+        Bounds = _normal; if (_settings.Maximized) WindowState = FormWindowState.Maximized;
+
+        _engine.TrackStarted += s => Ui(() => { _queue.OnStarted(s); PushStatus(); });
+        _engine.QueueEnded += () => Ui(() => { _queue.OnEnded(); PushStatus(); });
+        _engine.TrackFailed += (s, m) => Ui(() => { Toast(m, true); _queue.OnFailed(s); PushStatus(); });
+        _engine.StatusChanged += () => Ui(PushStatus);
+        _engine.DevicesChanged += () => Ui(PushDevices);
+        _queue.Changed += () => { Send("queue", _queue.View); _saveIn = 8; };
+        _tick.Tick += (_, _) => { PushStatus(); if (_saveIn > 0 && --_saveIn == 0) SaveAll(); };
+        _rescan.Tick += (_, _) => { _rescan.Stop(); _ = ScanAsync(); };
+        Load += async (_, _) => { try { await StartWeb(); } catch (Exception e) { Store.Log(e); MessageBox.Show(this, "Faceplate could not start its display. Install the Microsoft Edge WebView2 Runtime and try again.\n\n" + e.Message, "Faceplate"); Close(); } };
+    }
+
+    /// <summary>The preamp belongs to the equalizer, so switching that off must leave the signal untouched.</summary>
+    static EngineSettings ForEngine(EngineSettings s) => s with { VolumeDb = s.VolumeDb <= -100 ? double.NegativeInfinity : s.VolumeDb, PreampDb = s.EqEnabled ? s.PreampDb : 0 };
+    void Ui(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }
+
+    async Task StartWeb()
+    {
+        var env = await CoreWebView2Environment.CreateAsync(null, Store.CacheDir("web"));
+        await _web.EnsureCoreWebView2Async(env);
+        var v = _web.CoreWebView2; var s = v.Settings;
+        s.AreDefaultContextMenusEnabled = s.AreBrowserAcceleratorKeysEnabled = s.IsZoomControlEnabled = s.IsStatusBarEnabled = s.IsPinchZoomEnabled = s.IsSwipeNavigationEnabled = s.IsGeneralAutofillEnabled = false;
+        s.AreDevToolsEnabled = false; s.IsNonClientRegionSupportEnabled = true;
+        v.SetVirtualHostNameToFolderMapping("faceplate.example", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
+        v.AddWebResourceRequestedFilter("https://media.faceplate/*", CoreWebView2WebResourceContext.All);
+        v.WebResourceRequested += (_, e) => Serve(env, e);
+        v.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://faceplate.example/")) e.Cancel = true; };
+        v.NewWindowRequested += (_, e) => e.Handled = true;
+        v.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+        v.WebMessageReceived += OnMessage;
+        v.ProcessFailed += (_, e) => { Store.Log($"Display process failed: {e.ProcessFailedKind} {e.Reason}"); if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Ui(() => { _loaded = false; v.Reload(); }); };
+        _feed = new(_engine, v);
+        _keys = new(Handle, b => Ui(() => { switch (b) { case SystemMediaTransportControlsButton.Play: if (_engine.Status.State != PlayState.Playing) _queue.Toggle(); break; case SystemMediaTransportControlsButton.Pause: _engine.Pause(); break; case SystemMediaTransportControlsButton.Next: _queue.Next(); break; case SystemMediaTransportControlsButton.Previous: _queue.Prev(); break; case SystemMediaTransportControlsButton.Stop: _queue.Stop(); break; } }));
+        v.Navigate("https://faceplate.example/index.html");
+        _tick.Start();
+    }
+
+    void Serve(CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        var p = new Uri(e.Request.Uri).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
+        var path = p switch
+        {
+            ["art", "s" or "l", var h] when h.All(char.IsAsciiHexDigit) => Library.ArtPath(p[1], h),
+            ["bg", var f] when Path.GetFileName(f) == f => Path.Combine(Store.Data, "backgrounds", f),
+            _ => null,
+        };
+        try
+        {
+            if (path is null || !File.Exists(path)) { e.Response = env.CreateWebResourceResponse(null, 404, "Not found", "Access-Control-Allow-Origin: *"); return; }
+            var type = Path.GetExtension(path).ToLowerInvariant() switch { ".png" => "image/png", ".webp" => "image/webp", ".gif" => "image/gif", ".bmp" => "image/bmp", _ => "image/jpeg" };
+            e.Response = env.CreateWebResourceResponse(new MemoryStream(File.ReadAllBytes(path)), 200, "OK", $"Content-Type: {type}\nAccess-Control-Allow-Origin: *\nCache-Control: max-age=31536000");
+        }
+        catch (IOException) { e.Response = env.CreateWebResourceResponse(null, 404, "Not found", ""); }
+    }
+
+    // ---- Messages to the page ----
+    void Send(string type, object? value) { if (_loaded) _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { t = type, v = value }, Store.Json)); }
+    void Toast(string text, bool bad = false) => Send("toast", new { text, bad });
+    void PushLibrary() => Send("library", new { tracks = _library.Tracks, folders = _library.Folders });
+    void PushLists() => Send("playlists", _lists.Playlists.Select(p => new { id = p.Id, name = p.Name, tracks = p.Paths.Select(x => _library.ByPath(x)?.Id).Where(i => i != null) }));
+    void PushDevices() => Send("devices", _engine.GetDevices());
+    void PushWindow() => Send("window", new { mini = _mini, full = _full, maximized = WindowState == FormWindowState.Maximized });
+    void PushStatus()
+    {
+        if (!_loaded) return;
+        var s = _engine.Status; var json = JsonSerializer.Serialize(s with { PositionSec = Math.Floor(s.PositionSec) }, Store.Json);
+        if (json == _lastStatus) return; _lastStatus = json;
+        Send("status", s); _keys?.Show(_queue.Current, s.State);
+    }
+
+    // ---- Messages from the page ----
+    async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        var id = 0;
+        try
+        {
+            using var doc = JsonDocument.Parse(e.WebMessageAsJson); var r = doc.RootElement; id = r.GetProperty("id").GetInt32(); var a = r.GetProperty("a").Clone(); var m = r.GetProperty("m").GetString()!;
+            if (m == "drop") { await OpenFiles(e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).ToList()); return; }
+            Reply(id, await Dispatch(m, a), null);
+        }
+        catch (UserError x) { Reply(id, null, x.Message); }
+        catch (OperationCanceledException) { Reply(id, null, "Cancelled"); }
+        catch (Exception x) { Store.Log(x); Reply(id, null, "Something went wrong: " + x.Message); }
+    }
+    void Reply(int id, object? value, string? error) { if (id > 0 && !IsDisposed) _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { t = "r", id, v = value, e = error }, Store.Json)); }
+
+    async Task<object?> Dispatch(string m, JsonElement a)
+    {
+        int Int(string k) => a.GetProperty(k).GetInt32(); string Str(string k) => a.GetProperty(k).GetString() ?? ""; bool Bool(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+        int[] Ids(string k) => a.GetProperty(k).Deserialize<int[]>() ?? []; Track Find() => _library[Int("id")] ?? throw new UserError("That track is no longer in your library.");
+        switch (m)
+        {
+            case "init":
+                _loaded = true; _lastStatus = ""; _feed!.Post(_web.CoreWebView2);
+                PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); Watch(); _ = ScanAsync();
+                if (_args.Length > 0) { var files = _args; _args = []; _ = OpenFiles(files); }
+                return new { prefs = _settings.Prefs, engine = _cfg };
+            case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; return null;
+            case "configure": _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _saveIn = 4; return null;
+            case "playTracks": _queue.PlayTracks(Ids("ids"), Int("start"), Bool("shuffle") ? true : null); return null;
+            case "enqueue": _queue.Enqueue(Ids("ids"), Bool("next"), a.TryGetProperty("at", out var at) ? at.GetInt32() : null); return null;
+            case "playQ": _queue.Start(Int("q")); return null;
+            case "removeQ": _queue.Remove(Ids("qs").ToHashSet()); return null;
+            case "moveQ": _queue.Move(Int("q"), Int("to")); return null;
+            case "clearQueue": _queue.Clear(); return null;
+            case "toggle": _queue.Toggle(); return null;
+            case "stop": _queue.Stop(); return null;
+            case "next": _queue.Next(); return null;
+            case "prev": _queue.Prev(); return null;
+            case "seek": _queue.Seek(a.GetProperty("sec").GetDouble()); return null;
+            case "setShuffle": _queue.SetShuffle(Bool("on")); return null;
+            case "setRepeat": _queue.SetRepeat(Enum.Parse<Repeat>(Str("mode"), true)); return null;
+            case "addFolder":
+                using (var d = new FolderBrowserDialog { Description = "Choose a music folder", UseDescriptionForTitle = true, InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic) })
+                    if (d.ShowDialog(this) == DialogResult.OK && _library.AddFolder(d.SelectedPath)) { _library.Save(); PushLibrary(); Watch(); _ = ScanAsync(); }
+                return null;
+            case "removeFolder": _library.RemoveFolder(Str("path")); PushLibrary(); PushLists(); Watch(); return null;
+            case "rescan": _ = ScanAsync(); return null;
+            case "waveform": return await Waveform(Find());
+            case "verify": { var t = Find(); return await Task.Run(() => _files.Verify(t.Path, _closing.Token)); }
+            case "reveal": System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Find().Path}\""); return null;
+            case "savePlaylist": return SavePlaylist(a.GetProperty("playlist"));
+            case "deletePlaylist": _lists.Playlists.RemoveAll(p => p.Id == Str("id")); SaveLists(); return null;
+            case "importPlaylist": await ImportPlaylist(); return null;
+            case "exportPlaylist":
+            {
+                var p = _lists.Playlists.FirstOrDefault(x => x.Id == Str("id")); if (p is null || SaveAs(p.Name, "M3U playlist|*.m3u8") is not { } file) return null;
+                await File.WriteAllLinesAsync(file, ["#EXTM3U", .. p.Paths.SelectMany(x => _library.ByPath(x) is { } t ? new[] { $"#EXTINF:{(int)t.Dur},{t.Artist} - {t.Title}", x } : [x])]); Toast("Playlist exported"); return null;
+            }
+            case "exportTheme": if (SaveAs(Str("name"), "Faceplate theme|*.faceplate.json") is { } to) { await File.WriteAllTextAsync(to, Str("json")); Toast("Theme exported"); } return null;
+            case "importTheme":
+                if (Pick("Themes and Winamp skins|*.json;*.wsz;*.zip") is not { } theme) return null;
+                try { return Path.GetExtension(theme).Equals(".json", StringComparison.OrdinalIgnoreCase) ? new { kind = "theme", text = await File.ReadAllTextAsync(theme) } : Skins.Read(theme); }
+                catch (InvalidDataException) { throw new UserError("This file is not a Winamp 2 skin."); }
+            case "pickBackground":
+            {
+                if (Pick("Pictures|*.jpg;*.jpeg;*.png;*.webp;*.gif;*.bmp") is not { } pic) return null;
+                var name = Guid.NewGuid().ToString("n")[..12] + Path.GetExtension(pic).ToLowerInvariant(); File.Copy(pic, Path.Combine(Directory.CreateDirectory(Path.Combine(Store.Data, "backgrounds")).FullName, name)); return name;
+            }
+            case "window": WindowCommand(Str("cmd"), a); return null;
+            default: throw new InvalidOperationException("Unknown request " + m);
+        }
+    }
+    string? Pick(string filter) { using var d = new OpenFileDialog { Filter = filter }; return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null; }
+    string? SaveAs(string name, string filter) { using var d = new SaveFileDialog { Filter = filter, FileName = string.Concat(name.Split(Path.GetInvalidFileNameChars())) }; return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null; }
+
+    async Task<float[]?> Waveform(Track t)
+    {
+        const int buckets = 1200; var file = Path.Combine(Store.CacheDir("waves"), $"{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{t.Path}|{t.Size}|{t.Modified}")))[..24]}.bin");
+        await _waveGate.WaitAsync(_closing.Token);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                if (File.Exists(file) && new FileInfo(file).Length == buckets) return File.ReadAllBytes(file).Select(b => b / 255f).ToArray();
+                try { var w = _files.Waveform(t.Path, buckets, _closing.Token); if (w.Length == buckets) File.WriteAllBytes(file, w.Select(v => (byte)Math.Clamp(v * 255, 0, 255)).ToArray()); return w; }
+                catch (Exception e) when (e is not OperationCanceledException) { Store.Log($"Waveform: {e.Message}"); return null; }
+            });
+        }
+        finally { _waveGate.Release(); }
+    }
+
+    // ---- Library ----
+    async Task ScanAsync()
+    {
+        if (_scanning) { _scanAgain = true; return; }
+        _scanning = true;
+        try
+        {
+            do
+            {
+                _scanAgain = false; var folders = _library.Folders.ToList(); if (folders.Count == 0) break;
+                var known = _library.Tracks.ToList(); long last = 0;
+                if (known.Count == 0) Send("scan", "Looking for music…");
+                var r = await Task.Run(() => Library.Scan(folders, known, s => { var n = Environment.TickCount64; if (n - Interlocked.Read(ref last) > 150) { Interlocked.Exchange(ref last, n); Ui(() => { if (_scanning) Send("scan", s); }); } }, _closing.Token));
+                if (_library.Apply(r)) { PushLibrary(); PushLists(); }
+            } while (_scanAgain);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Store.Log(e); Toast("Could not finish reading your music: " + e.Message, true); }
+        finally { _scanning = false; Send("scan", null); }
+    }
+    void Watch()
+    {
+        _watchers.ForEach(w => w.Dispose()); _watchers.Clear();
+        foreach (var f in _library.Folders.Where(Directory.Exists))
+            try
+            {
+                var w = new FileSystemWatcher(f) { IncludeSubdirectories = true, InternalBufferSize = 65536 }; void Hit() => Ui(() => { _rescan.Stop(); _rescan.Start(); });
+                w.Created += (_, _) => Hit(); w.Deleted += (_, _) => Hit(); w.Renamed += (_, _) => Hit(); w.Changed += (_, e) => { if (Library.Supported(e.FullPath)) Hit(); }; w.Error += (_, _) => Hit();
+                w.EnableRaisingEvents = true; _watchers.Add(w);
+            }
+            catch (Exception e) when (e is IOException or ArgumentException) { Store.Log(e.Message); }
+    }
+
+    public void OpenFromOutside(string[] files) => Ui(() => { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); if (files.Length > 0) { if (_loaded) _ = OpenFiles(files); else _args = files; } });
+    async Task<List<Track>> AddFiles(IEnumerable<string> paths)
+    {
+        var have = _library.Tracks.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
+        var read = await Task.Run(() => Library.Expand(paths).Take(5000).Select(f => have.GetValueOrDefault(f) ?? Library.Read(f)).OfType<Track>().ToList());
+        var ts = _library.AddLoose(read); PushLibrary(); return ts;
+    }
+    async Task OpenFiles(IReadOnlyList<string> paths)
+    {
+        var ts = await AddFiles(paths);
+        if (ts.Count == 0) Toast("Faceplate plays FLAC, MP3, WAV and M4A files.", true); else _queue.PlayTracks([.. ts.Select(t => t.Id)], 0);
+    }
+
+    string SavePlaylist(JsonElement e)
+    {
+        var id = e.GetProperty("id").GetString() ?? ""; var name = e.GetProperty("name").GetString() ?? "Playlist"; var paths = (e.GetProperty("tracks").Deserialize<int[]>() ?? []).Select(i => _library[i]?.Path).OfType<string>().ToList();
+        var p = _lists.Playlists.FirstOrDefault(x => x.Id == id);
+        if (p is null) _lists.Playlists.Add(p = new() { Id = Guid.NewGuid().ToString("n")[..10] });
+        else paths.AddRange(p.Paths.Where(x => _library.ByPath(x) is null)); // keep entries whose drive is offline
+        p.Name = name; p.Paths = paths; SaveLists(); return p.Id;
+    }
+    void SaveLists() { Store.Save("playlists.json", _lists); PushLists(); }
+    async Task ImportPlaylist()
+    {
+        if (Pick("Playlists|*.m3u;*.m3u8") is not { } file) return;
+        var dir = Path.GetDirectoryName(file)!; var paths = new List<string>();
+        foreach (var l in await File.ReadAllLinesAsync(file)) if (l.Trim() is { Length: > 0 } s && s[0] != '#' && !s.Contains("://")) try { paths.Add(Path.GetFullPath(s, dir)); } catch (ArgumentException) { }
+        var ts = await AddFiles(paths); if (ts.Count == 0) throw new UserError("None of the files in that playlist could be found.");
+        _lists.Playlists.Add(new() { Id = Guid.NewGuid().ToString("n")[..10], Name = Path.GetFileNameWithoutExtension(file), Paths = [.. ts.Select(t => t.Path)] }); SaveLists();
+        Toast(ts.Count == paths.Count ? "Playlist imported" : $"Imported {ts.Count} of {paths.Count} tracks. The others could not be found.");
+    }
+
+    void SaveAll()
+    {
+        _settings.Engine = _cfg; _settings.Bounds = [_normal.X, _normal.Y, _normal.Width, _normal.Height]; _settings.Maximized = _full || _mini ? _wasMax : WindowState == FormWindowState.Maximized;
+        Store.Save("settings.json", _settings); Store.Save("session.json", _queue.Snapshot());
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (_mini) _settings.MiniAt = [Left, Top];
+        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _feed?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
+    }
+
+    // ---- Window ----
+    void WindowCommand(string cmd, JsonElement a)
+    {
+        switch (cmd)
+        {
+            case "min": WindowState = FormWindowState.Minimized; break;
+            case "close": BeginInvoke(Close); break;
+            case "max": WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
+            case "full": if (_mini) SetMini(false); SetFull(!_full); break;
+            case "mini": if (_full) SetFull(false); SetMini(!_mini); break;
+            case "resize":
+                var edge = a.GetProperty("edge").GetString() switch { "l" => 10, "r" => 11, "t" => 12, "tl" => 13, "tr" => 14, "b" => 15, "bl" => 16, "br" => 17, _ => 0 };
+                if (edge > 0 && !_full && WindowState == FormWindowState.Normal) { ReleaseCapture(); PostMessage(Handle, 0xA1, edge, 0); }
+                break;
+        }
+    }
+    void SetFull(bool on)
+    {
+        if (on == _full) return;
+        if (on) { _wasMax = WindowState == FormWindowState.Maximized; var s = Screen.FromControl(this); _full = true; if (_wasMax) WindowState = FormWindowState.Normal; Corners(false); Bounds = s.Bounds; TopMost = true; }
+        else { TopMost = false; Bounds = _normal; Corners(true); _full = false; if (_wasMax) WindowState = FormWindowState.Maximized; }
+        PushWindow();
+    }
+    void SetMini(bool on)
+    {
+        if (on == _mini) return; var k = DeviceDpi / 96.0;
+        if (on)
+        {
+            _wasMax = WindowState == FormWindowState.Maximized; _mini = true; if (_wasMax) WindowState = FormWindowState.Normal;
+            var size = new Size((int)(460 * k), (int)(196 * k)); var at = _settings.MiniAt is [var x, var y] ? new Point(x, y) : new Point(_normal.Right - size.Width, _normal.Top);
+            var wa = Screen.FromPoint(at).WorkingArea; at = new(Math.Clamp(at.X, wa.Left, wa.Right - size.Width), Math.Clamp(at.Y, wa.Top, wa.Bottom - size.Height)); Bounds = new(at, size); TopMost = true;
+        }
+        else { _settings.MiniAt = [Left, Top]; TopMost = false; Bounds = _normal; _mini = false; if (_wasMax) WindowState = FormWindowState.Maximized; }
+        PushWindow();
+    }
+    void Corners(bool round) { var v = round ? 2 : 1; DwmSetWindowAttribute(Handle, 33, ref v, 4); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Corners(true); var m = new Margins { Bottom = 1 }; DwmExtendFrameIntoClientArea(Handle, ref m); SetWindowPos(Handle, 0, 0, 0, 0, 0, 0x27); }
+    void Remember() { if (_loaded && !_full && !_mini && WindowState == FormWindowState.Normal && Width > 100) { _normal = Bounds; _saveIn = 4; } }
+    protected override void OnMove(EventArgs e) { base.OnMove(e); Remember(); }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Remember(); if (_feed != null) _feed.Visible = WindowState != FormWindowState.Minimized; if (_loaded) PushWindow(); }
+
+    protected override void WndProc(ref Message m)
+    {
+        switch (m.Msg)
+        {
+            case 0x83 when m.WParam != 0: // WM_NCCALCSIZE: the page draws the whole window
+                if (IsZoomed(Handle) != 0) // Windows hangs a maximised window's frame off-screen, so pull the content back in
+                {
+                    var wa = Screen.FromHandle(Handle).WorkingArea;
+                    Marshal.Copy(new[] { wa.Left, wa.Top, wa.Right, wa.Bottom }, 0, m.LParam, 4);
+                }
+                m.Result = 0; return;
+            case 0x24: // WM_GETMINMAXINFO: maximise to the work area, keep a usable minimum
+                var i = Marshal.PtrToStructure<MinMax>(m.LParam); var s = Screen.FromHandle(Handle); var k = DeviceDpi / 96.0;
+                i.MaxPos = new(s.WorkingArea.X - s.Bounds.X, s.WorkingArea.Y - s.Bounds.Y); i.MaxSize = new(s.WorkingArea.Width, s.WorkingArea.Height); i.MinTrack = _mini ? new((int)(380 * k), (int)(170 * k)) : new((int)(900 * k), (int)(600 * k));
+                Marshal.StructureToPtr(i, m.LParam, false); m.Result = 0; return;
+        }
+        base.WndProc(ref m);
+    }
+#pragma warning disable CS0649 // filled in by Windows
+    struct MinMax { public Point Reserved, MaxSize, MaxPos, MinTrack, MaxTrack; }
+#pragma warning restore CS0649
+    struct Margins { public int Left, Right, Top, Bottom; }
+    [LibraryImport("user32")] private static partial int ReleaseCapture();
+    [LibraryImport("user32")] private static partial int IsZoomed(nint h);
+    [LibraryImport("user32", EntryPoint = "PostMessageW")] private static partial int PostMessage(nint h, int m, nint w, nint l);
+    [LibraryImport("user32")] private static partial int SetWindowPos(nint h, nint after, int x, int y, int w, int hh, uint flags);
+    [LibraryImport("dwmapi")] private static partial int DwmSetWindowAttribute(nint h, int attr, ref int v, int size);
+    [LibraryImport("dwmapi")] private static partial int DwmExtendFrameIntoClientArea(nint h, ref Margins m);
+}

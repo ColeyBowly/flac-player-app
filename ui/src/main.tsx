@@ -1,0 +1,62 @@
+import { render } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import '@fontsource-variable/archivo/wdth.css';
+import './style.css';
+import { dropFiles, live } from './bridge';
+import { act, full, maximized, mini, start, toast, prefs, setPrefs } from './state';
+import { Icon } from './icons';
+import { Menu } from './menu';
+import { Deck, Glass, nextPreset, nudgeVolume, Seek, stepVisual } from './glass';
+import { Library } from './library';
+import { Side } from './panels';
+
+const win = (cmd: string) => act('window', { cmd });
+function Title() {
+  return <header class="titlebar"><span class="name">Faceplate</span><div class="wbtns">
+    <button aria-label={mini.value ? 'Full player' : 'Mini player'} title={mini.value ? 'Full player' : 'Mini player'} onClick={() => win('mini')}><Icon n={mini.value ? 'expand' : 'shrink'} s={16} /></button>
+    <button aria-label="Minimize" onClick={() => win('min')}><Icon n="min" s={16} /></button>
+    {!mini.value && <button aria-label={maximized.value ? 'Restore' : 'Maximize'} onClick={() => win('max')}><Icon n={maximized.value ? 'restore' : 'max'} s={16} /></button>}
+    <button class="close" aria-label="Close" onClick={() => win('close')}><Icon n="x" s={16} /></button></div></header>;
+}
+
+function App() {
+  const [drag, setDrag] = useState(false);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement, typing = el.matches('input:not([type=range]):not([type=checkbox]),select,textarea'), k = e.key;
+      if (e.ctrlKey && k.toLowerCase() === 'f') { e.preventDefault(); const s = document.getElementById('search') as HTMLInputElement; s?.focus(); s?.select(); return; }
+      if (k === 'Escape') { if (full.value) win('full'); else el.blur?.(); return; }
+      if (typing) return;
+      if (e.ctrlKey && k === 'ArrowRight') return void act('next');
+      if (e.ctrlKey && k === 'ArrowLeft') return void act('prev');
+      if (e.ctrlKey || e.altKey) return;
+      const range = el.matches('input[type=range]');
+      if (k === ' ') { if (el.matches('button,input')) { el.blur(); } e.preventDefault(); if (!e.repeat) act('toggle'); }
+      else if (!range && (k === 'ArrowRight' || k === 'ArrowLeft')) { e.preventDefault(); act('seek', { sec: Math.max(0, live.position + (k === 'ArrowRight' ? 5 : -5)) }); }
+      else if (!range && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); nudgeVolume(k === 'ArrowUp' ? 1 : -1); }
+      else if (k === 'f') win('full'); else if (k === 'm') win('mini'); else if (k === 'v') stepVisual(1); else if (k === 'V') stepVisual(-1); else if (k === 'n') nextPreset();
+    };
+    const files = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+    const over = (e: DragEvent) => { if (files(e)) { e.preventDefault(); setDrag(true); } }, leave = (e: DragEvent) => { if (!e.relatedTarget) setDrag(false); };
+    const drop = (e: DragEvent) => { if (files(e)) { e.preventDefault(); setDrag(false); dropFiles(e.dataTransfer!.files, true); } };
+    const ctx = (e: MouseEvent) => { if (!(e.target as HTMLElement).matches('input')) e.preventDefault(); };
+    addEventListener('keydown', key); addEventListener('dragover', over); addEventListener('dragleave', leave); addEventListener('drop', drop); addEventListener('contextmenu', ctx);
+    return () => { removeEventListener('keydown', key); removeEventListener('dragover', over); removeEventListener('dragleave', leave); removeEventListener('drop', drop); removeEventListener('contextmenu', ctx); };
+  }, []);
+  const t = toast.value, resize = (e: PointerEvent) => { const x = e.clientX, w = prefs.value.sideWidth, el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId); el.onpointermove = m => setPrefs({ sideWidth: Math.max(300, Math.min(560, w + x - m.clientX)) }); el.onpointerup = () => { el.onpointermove = null; }; };
+  return <div class={'app' + (mini.value ? ' mini' : '') + (full.value ? ' fullscreen' : '')}>
+    <div class="finish" aria-hidden="true" />
+    {!full.value && <Title />}
+    <Glass />
+    {!full.value && <><Seek /><Deck /></>}
+    {!full.value && !mini.value && <div class="lower" style={{ gridTemplateColumns: `minmax(0,1fr) 6px ${prefs.value.sideWidth}px` }}><Library /><div class="split" onPointerDown={resize} /><Side /></div>}
+    {!full.value && !maximized.value && ['t','b','l','r','tl','tr','bl','br'].map(d => <div key={d} class={'edge ' + d} onPointerDown={() => act('window', { cmd: 'resize', edge: d })} />)}
+    <Menu />
+    {t && <div key={t.n} class={'toast' + (t.bad ? ' bad' : '')} role={t.bad ? 'alert' : 'status'}>{t.text}</div>}
+    {drag && <div class="dropzone">Drop to play</div>}
+  </div>;
+}
+const root = document.getElementById('app')!;
+start(); render(<App />, root);
+// Take the first focus ourselves, or the window would open with a ring around its first button.
+root.tabIndex = -1; root.focus();

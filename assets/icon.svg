@@ -1,4 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#dc2626"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">FP</text>
+  <rect width="64" height="64" rx="13" fill="#c2c6c9"/>
+  <rect x="7" y="10" width="50" height="44" rx="5" fill="#06171a"/>
+  <rect x="15" y="27" width="5" height="20" fill="#7af5df"/>
+  <rect x="15" y="23" width="5" height="2.5" fill="#ff7d4f"/>
+  <rect x="22" y="19" width="5" height="28" fill="#7af5df"/>
+  <rect x="22" y="15" width="5" height="2.5" fill="#ff7d4f"/>
+  <rect x="29" y="31" width="5" height="16" fill="#7af5df"/>
+  <rect x="29" y="27" width="5" height="2.5" fill="#ff7d4f"/>
+  <rect x="36" y="23" width="5" height="24" fill="#7af5df"/>
+  <rect x="36" y="19" width="5" height="2.5" fill="#ff7d4f"/>
+  <rect x="43" y="35" width="5" height="12" fill="#7af5df"/>
+  <rect x="43" y="31" width="5" height="2.5" fill="#ff7d4f"/>
 </svg>

@@ -1,0 +1,121 @@
+import { signal, computed, effect, batch } from '@preact/signals';
+import { call, on } from './bridge';
+import { applyTheme, colorsFromCover, palette, presets, resolve, type Theme } from './theme';
+
+export interface Track {
+  id: number; path: string; title: string; artist: string; albumArtist: string; album: string; year: number; no: number; disc: number;
+  dur: number; codec: string; rate: number; bits: number; ch: number; kbps: number; art: string | null; genre: string; loose?: boolean;
+}
+export interface Status {
+  state: 'Stopped' | 'Playing' | 'Paused'; positionSec: number; durationSec: number; underruns: number; clippedSamples: number;
+  signal: null | {
+    codec: string; lossless: boolean; source: Fmt; output: Fmt | null; actualMode: 'Exclusive' | 'Shared'; deviceName: string;
+    bitPerfect: boolean; resampled: boolean; dithered: boolean; changes: string[]; fallbackReason: string | null;
+  };
+}
+export interface Fmt { sampleRate: number; bitDepth: number; channels: number; isFloat: boolean }
+export interface Playlist { id: string; name: string; tracks: number[] }
+export interface EngineCfg {
+  deviceId: string | null; mode: 'Exclusive' | 'Shared'; bufferMs: number; volumeDb: number; eqEnabled: boolean; eqBandsDb: number[];
+  preampDb: number; replayGain: 'Off' | 'Track' | 'Album'; releaseOnPause: boolean;
+}
+export interface VisPrefs { id: string; gain: number; fall: number; bars: number; detail: number; milkSecs: number; milkPreset: string; fps: number }
+export interface Prefs { themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean }
+export type Side = 'queue' | 'eq' | 'visual' | 'theme' | 'settings';
+export type View = { kind: 'albums' } | { kind: 'artists' } | { kind: 'tracks' } | { kind: 'playlists' } | { kind: 'album'; key: string } | { kind: 'artist'; name: string } | { kind: 'playlist'; id: string };
+
+export const defaultPrefs: Prefs = {
+  themeId: 'silverface', custom: [], glassHeight: 270, sideWidth: 360, eqPresets: [], miniTop: true,
+  vis: { id: 'spectrum', gain: 1, fall: 0.5, bars: 64, detail: 0.5, milkSecs: 25, milkPreset: '', fps: 0 },
+};
+
+export const ready = signal(false);
+export const tracks = signal<Track[]>([]);
+export const folders = signal<string[]>([]);
+export const scanning = signal<string | null>(null);
+export const playlists = signal<Playlist[]>([]);
+export const queue = signal<{ q: number; id: number }[]>([]);
+export const currentQ = signal<number | null>(null);
+export const shuffle = signal(false);
+export const repeat = signal<'off' | 'all' | 'one'>('off');
+export const status = signal<Status>({ state: 'Stopped', positionSec: 0, durationSec: 0, underruns: 0, clippedSamples: 0, signal: null });
+export const devices = signal<{ id: string; name: string; isDefault: boolean }[]>([]);
+export const engine = signal<EngineCfg>({ deviceId: null, mode: 'Exclusive', bufferMs: 100, volumeDb: -20, eqEnabled: false, eqBandsDb: Array(10).fill(0), preampDb: 0, replayGain: 'Off', releaseOnPause: true });
+export const prefs = signal<Prefs>(defaultPrefs);
+export const side = signal<Side>('queue');
+export const view = signal<View>({ kind: 'albums' });
+export const search = signal('');
+export const mini = signal(false);
+export const full = signal(false);
+export const maximized = signal(false);
+export const toast = signal<{ text: string; bad: boolean; n: number } | null>(null);
+export const cover = signal<Partial<Theme> | null>(null);
+
+export const byId = computed(() => new Map(tracks.value.map(t => [t.id, t])));
+export const current = computed(() => { const e = queue.value.find(x => x.q === currentQ.value); return e ? byId.value.get(e.id) ?? null : null; });
+export const allThemes = computed(() => [...presets, ...prefs.value.custom]);
+export const baseTheme = computed(() => allThemes.value.find(t => t.id === prefs.value.themeId) ?? presets[0]);
+export const theme = computed(() => resolve(baseTheme.value, cover.value));
+export const pal = computed(() => palette(theme.value));
+
+export const artUrl = (t: { art: string | null } | null | undefined, size: 's' | 'l' = 's') => t?.art ? `https://media.faceplate/art/${size}/${t.art}` : '';
+
+let toastN = 0, toastTimer = 0;
+export function say(text: string, bad = false) {
+  toast.value = { text, bad, n: ++toastN };
+  clearTimeout(toastTimer); toastTimer = window.setTimeout(() => (toast.value = null), bad ? 8000 : 3500);
+}
+/** Calls the host and shows any failure to the user. */
+export async function act<T = any>(m: string, a: Record<string, unknown> = {}): Promise<T | undefined> {
+  try { return await call<T>(m, a); } catch (e) { say((e as Error).message, true); }
+}
+
+let prefTimer = 0;
+export function setPrefs(p: Partial<Prefs>) {
+  prefs.value = { ...prefs.value, ...p };
+  clearTimeout(prefTimer); prefTimer = window.setTimeout(() => act('savePrefs', { prefs: prefs.value }), 300);
+}
+export const setVis = (v: Partial<VisPrefs>) => setPrefs({ vis: { ...prefs.value.vis, ...v } });
+export function setEngine(p: Partial<EngineCfg>) { engine.value = { ...engine.value, ...p }; act('configure', { settings: engine.value }); }
+
+/** Editing a built-in theme makes a copy, so the originals always survive. */
+export function editTheme(p: Partial<Theme>) {
+  const b = baseTheme.value, own = prefs.value.custom.some(t => t.id === b.id);
+  if (own) setPrefs({ custom: prefs.value.custom.map(t => t.id === b.id ? { ...t, ...p } : t) });
+  else {
+    const start = b.fromCover && p.fromCover === undefined ? { ...theme.value, fromCover: !('body' in p || 'glass' in p || 'glow' in p || 'hot' in p) } : b;
+    const copy = { ...start, name: `My ${b.name}`, ...p, id: 'u' + Date.now().toString(36) };
+    setPrefs({ custom: [...prefs.value.custom, copy], themeId: copy.id });
+  }
+}
+
+on('library', v => batch(() => { tracks.value = v.tracks; folders.value = v.folders; }));
+on('scan', v => (scanning.value = v));
+on('playlists', v => (playlists.value = v));
+on('queue', v => batch(() => { queue.value = v.items; currentQ.value = v.current; shuffle.value = v.shuffle; repeat.value = v.repeat; }));
+on('status', v => (status.value = v));
+on('devices', v => (devices.value = v));
+on('toast', v => say(v.text, v.bad));
+on('window', v => batch(() => { mini.value = v.mini; full.value = v.full; maximized.value = v.maximized; }));
+on('engine', v => (engine.value = v));
+
+export async function start() {
+  effect(() => applyTheme(theme.value));
+  effect(() => { document.title = current.value ? `${current.value.title}, ${current.value.artist}` : 'Faceplate'; });
+  let want = '';
+  effect(() => {
+    const url = artUrl(current.value);
+    if (url === want) return; want = url;
+    if (!url) { cover.value = null; return; }
+    colorsFromCover(url).then(c => { if (want === url) cover.value = c; });
+  });
+  const init = await act('init');
+  if (init) batch(() => {
+    if (init.prefs) prefs.value = { ...defaultPrefs, ...init.prefs, vis: { ...defaultPrefs.vis, ...init.prefs.vis } };
+    engine.value = init.engine;
+  });
+  ready.value = true;
+}
+
+export const fmtTime = (s: number) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+export const kHz = (r: number) => (r / 1000).toFixed(r % 1000 ? 1 : 0) + ' kHz';

@@ -1,0 +1,127 @@
+export type Finish = 'plain' | 'brushed' | 'grain' | 'wood' | 'gloss';
+export type Digits = 'seg14' | 'seg7' | 'type';
+export type Keys = 'raised' | 'flat' | 'pill';
+
+export interface Theme {
+  id: string; name: string;
+  body: string; glass: string; glow: string; hot: string;
+  finish: Finish; digits: Digits; keys: Keys;
+  radius: number;      // 0..20 px
+  bloom: number;       // 0..1
+  width: number;       // type width, 75..125
+  fromCover: boolean;  // colours follow the playing album
+  image?: string;      // file name inside the host's backgrounds folder
+  imageStrength: number;
+}
+
+const t = (o: Partial<Theme> & Pick<Theme, 'id' | 'name' | 'body' | 'glass' | 'glow' | 'hot'>): Theme => ({
+  finish: 'plain', digits: 'seg14', keys: 'raised', radius: 4, bloom: 0.5, width: 100, fromCover: false, imageStrength: 0.5, ...o,
+});
+
+export const presets: Theme[] = [
+  t({ id: 'silverface', name: 'Silverface', body: '#c2c6c9', glass: '#06171a', glow: '#7af5df', hot: '#ff7d4f', finish: 'brushed' }),
+  t({ id: 'bluedial', name: 'Blue dial', body: '#cdbb92', glass: '#062443', glow: '#a5dcff', hot: '#ffb95e', finish: 'brushed', digits: 'type', radius: 8, width: 112 }),
+  t({ id: 'nightrack', name: 'Night rack', body: '#23282f', glass: '#120b04', glow: '#ffb22e', hot: '#ff4d3d', finish: 'grain', keys: 'flat' }),
+  t({ id: 'ninetyseven', name: 'Ninety-seven', body: '#3b3d5a', glass: '#000000', glow: '#1fe01f', hot: '#f2c21b', radius: 0, bloom: 0.1, digits: 'seg7', width: 88 }),
+  t({ id: 'walnut', name: 'Walnut', body: '#6a3f27', glass: '#1c1209', glow: '#ffe3ad', hot: '#ff7541', finish: 'wood', radius: 6, digits: 'type' }),
+  t({ id: 'bondi', name: 'Bondi', body: '#2aa3b5', glass: '#03303a', glow: '#eafff6', hot: '#ffa53e', finish: 'gloss', keys: 'pill', radius: 18, width: 108 }),
+  t({ id: 'blacklight', name: 'Blacklight', body: '#46308c', glass: '#13062f', glow: '#ff86e3', hot: '#74f1ff', finish: 'gloss', bloom: 0.9, radius: 10 }),
+  t({ id: 'pocketlcd', name: 'Pocket LCD', body: '#5a5e63', glass: '#aebd9d', glow: '#1d2a1a', hot: '#7a2413', bloom: 0, radius: 6, digits: 'seg7', width: 92 }),
+  t({ id: 'cover', name: 'Album cover', body: '#4a5058', glass: '#0c1014', glow: '#dfe8f0', hot: '#ffb066', finish: 'grain', keys: 'flat', radius: 8, fromCover: true, digits: 'type' }),
+];
+
+export type RGB = [number, number, number];
+export const hex2rgb = (h: string): RGB => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+export const rgb2hex = (c: RGB) => '#' + c.map(v => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
+export const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+export const lum = (c: RGB) => { const f = c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+export const contrast = (a: RGB, b: RGB) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0];
+/** Pushes a colour towards black or white until it can be read on the background. */
+export function readable(c: RGB, bg: RGB, min: number): RGB {
+  const to = contrast(WHITE, bg) > contrast(BLACK, bg) ? WHITE : BLACK;
+  for (let k = 0; k <= 1; k += 0.08) { const m = mix(c, to, k); if (contrast(m, bg) >= min) return m; }
+  return to;
+}
+
+export interface Palette { glass: RGB; glow: RGB; hot: RGB; bloom: number; light: boolean }
+
+export function resolve(th: Theme, cover: Partial<Theme> | null): Theme { return th.fromCover && cover ? { ...th, ...cover } : th; }
+export function palette(th: Theme): Palette {
+  const glass = hex2rgb(th.glass);
+  return { glass, glow: hex2rgb(th.glow), hot: hex2rgb(th.hot), bloom: th.bloom, light: lum(glass) > 0.3 };
+}
+
+export function applyTheme(th: Theme) {
+  const s = document.documentElement.style, body = hex2rgb(th.body), glass = hex2rgb(th.glass);
+  const darkBody = contrast(WHITE, body) > contrast(BLACK, body);
+  const ink = readable(mix(body, darkBody ? WHITE : BLACK, 0.86), body, 7);
+  const well = mix(body, darkBody ? BLACK : WHITE, darkBody ? 0.28 : 0.42);
+  const set = (k: string, v: string) => s.setProperty(k, v);
+  set('--body', th.body);
+  set('--ink', rgb2hex(ink));
+  set('--ink2', rgb2hex(readable(mix(ink, body, 0.32), well, 4.6)));
+  set('--well', rgb2hex(well));
+  set('--hi', rgb2hex(mix(body, WHITE, darkBody ? 0.16 : 0.6)));
+  set('--lo', rgb2hex(mix(body, BLACK, darkBody ? 0.45 : 0.32)));
+  set('--key', rgb2hex(mix(body, WHITE, darkBody ? 0.09 : 0.3)));
+  set('--sel', rgb2hex(mix(well, ink, 0.14)));
+  set('--glass', th.glass);
+  set('--glow', rgb2hex(readable(hex2rgb(th.glow), glass, 5)));
+  set('--glow2', rgb2hex(readable(mix(hex2rgb(th.glow), glass, 0.38), glass, 4.5)));
+  set('--hot', rgb2hex(readable(hex2rgb(th.hot), glass, 4.5)));
+  set('--hotbody', rgb2hex(readable(hex2rgb(th.hot), body, 3)));
+  set('--radius', th.radius + 'px');
+  set('--bloom', String(lum(glass) > 0.3 ? 0 : th.bloom));
+  set('--stretch', th.width + '%');
+  set('--digits', th.digits === 'seg14' ? 'DSEG14' : th.digits === 'seg7' ? 'DSEG7' : "'Archivo Variable'");
+  set('--image', th.image ? `url("https://media.faceplate/bg/${encodeURIComponent(th.image)}")` : 'none');
+  set('--imageon', String(th.image ? th.imageStrength : 0));
+  const d = document.documentElement.dataset;
+  d.finish = th.finish; d.keys = th.keys; d.digits = th.digits; d.tone = darkBody ? 'dark' : 'light';
+}
+
+/** Picks theme colours out of album art. */
+export async function colorsFromCover(url: string): Promise<Partial<Theme> | null> {
+  try {
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.src = url; await img.decode();
+    const c = document.createElement('canvas'); c.width = c.height = 48;
+    const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(img, 0, 0, 48, 48);
+    const px = g.getImageData(0, 0, 48, 48).data;
+    const bins = new Map<number, { n: number; c: RGB }>();
+    for (let i = 0; i < px.length; i += 4) {
+      const k = (px[i] >> 5) << 6 | (px[i + 1] >> 5) << 3 | px[i + 2] >> 5;
+      const b = bins.get(k) ?? { n: 0, c: [0, 0, 0] as RGB };
+      b.n++; b.c[0] += px[i]; b.c[1] += px[i + 1]; b.c[2] += px[i + 2]; bins.set(k, b);
+    }
+    const cols = [...bins.values()].map(b => {
+      const r = b.c.map(v => v / b.n) as RGB, mx = Math.max(...r), mn = Math.min(...r);
+      return { n: b.n, c: r, sat: mx ? (mx - mn) / mx : 0, val: mx / 255 };
+    }).sort((a, b) => b.n - a.n);
+    const main = cols[0];
+    const vivid = [...cols].sort((a, b) => b.sat * b.val * Math.sqrt(b.n) - a.sat * a.val * Math.sqrt(a.n));
+    const glow = vivid[0], dist = (a: RGB, b: RGB) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const hot = vivid.find(v => dist(v.c, glow.c) > 110) ?? cols.find(v => dist(v.c, glow.c) > 110) ?? glow;
+    const body = lum(main.c) > 0.75 ? mix(main.c, BLACK, 0.12) : lum(main.c) < 0.015 ? mix(main.c, WHITE, 0.1) : main.c;
+    const glass = mix(glow.c, BLACK, 0.88);
+    return { body: rgb2hex(body), glass: rgb2hex(glass), glow: rgb2hex(readable(glow.c, glass, 7)), hot: rgb2hex(readable(hot.c, glass, 6)) };
+  } catch { return null; }
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+/** Accepts a shared theme file, ignoring anything malformed. */
+export function parseTheme(text: string): Theme {
+  const o = JSON.parse(text), base = presets[0];
+  for (const k of ['body', 'glass', 'glow', 'hot']) if (!HEX.test(o?.[k])) throw new Error('This file is not a Faceplate theme.');
+  const num = (v: any, a: number, b: number, d: number) => typeof v === 'number' && isFinite(v) ? Math.min(b, Math.max(a, v)) : d;
+  const one = <T,>(v: any, list: T[], d: T) => list.includes(v) ? v as T : d;
+  return {
+    id: 'u' + Date.now().toString(36), name: String(o.name || 'Imported theme').slice(0, 40),
+    body: o.body, glass: o.glass, glow: o.glow, hot: o.hot,
+    finish: one<Finish>(o.finish, ['plain', 'brushed', 'grain', 'wood', 'gloss'], base.finish),
+    digits: one<Digits>(o.digits, ['seg14', 'seg7', 'type'], base.digits),
+    keys: one<Keys>(o.keys, ['raised', 'flat', 'pill'], base.keys),
+    radius: num(o.radius, 0, 20, 4), bloom: num(o.bloom, 0, 1, 0.5), width: num(o.width, 75, 125, 100),
+    fromCover: o.fromCover === true, imageStrength: 0.5,
+  };
+}
