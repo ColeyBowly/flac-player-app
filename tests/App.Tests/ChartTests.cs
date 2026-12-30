@@ -26,6 +26,12 @@ public class ChartTests(ITestOutputHelper log)
         Assert.True(off.Count(o => Math.Abs(o) < .02) > notes.Length * .95); Assert.InRange(mean, -.006, .006); Assert.InRange(got.Length, notes.Length * .95, notes.Length * 1.05);
         var beats = m.Beats.Where(b => b is > 2 and < 28).ToArray(); Assert.All(beats, b => { var u = (b - 1) / beat; Assert.InRange(Math.Abs(u - Math.Round(u)) * beat, 0, .02); });
     }
+    [Fact] public void The_calibration_clicks_are_where_the_screen_expects_them()
+    {
+        var b = File.ReadAllBytes(Chart.Ticks()); var x = Enumerable.Range(0, (b.Length - 44) / 4).Select(i => Math.Abs((int)BitConverter.ToInt16(b, 44 + i * 4))).ToArray(); var at = new List<double>();
+        for (var i = 0; i < x.Length; i++) if (x[i] > 2000) { at.Add((double)i / Chart.Rate); i += Chart.Rate / 4; }
+        Assert.Equal(60, x.Length / Chart.Rate); Assert.InRange(at.Count, 70, 80); for (var k = 0; k < at.Count; k++) Assert.InRange(at[k] - (Chart.TickStart + k * Chart.TickEvery), 0, .001);
+    }
     [Fact] public void Follows_the_tune_and_the_level()
     {
         double[] scale = [165, 220, 330, 440, 587, 784]; var notes = Enumerable.Range(0, 100).Select(i => (At: 1 + i * .25, Hz: scale[i % 6], Ring: .1)).ToArray(); var m = Chart.Make(Play(28, notes, Enumerable.Range(0, 50).Select(i => 1 + i * .5)));

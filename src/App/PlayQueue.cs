@@ -69,6 +69,8 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
         _current = q; _resumeAt = 0; _preloaded = null;
         Starting?.Invoke(); engine.Play(Source(e, t), at); Touch();
     }
+    /// <summary>Plays something that is not a song in the queue, and leaves the queue as it is.</summary>
+    public void PlayAside(string path) { Starting?.Invoke(); _preloaded = null; engine.Play(new("aside", path)); }
     static TrackSource Source(Entry e, Track t) => new(e.Q.ToString(), t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak);
 
     int? Following(bool manual)

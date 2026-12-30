@@ -190,7 +190,7 @@ select option{background:var(--well);color:var(--ink)}::placeholder{color:var(--
 /* The rhythm game fills the window, with the visualizer still going behind it. */
 .glass.play{top:36px}.fullscreen:not(:has(.titlebar)) .glass.play{top:0}.fullscreen:has(.play) .titlebar{z-index:6}
 .game{position:absolute;inset:0;z-index:2;color:var(--glow);background:radial-gradient(ellipse at 50% 60%,transparent 20%,color-mix(in oklab,var(--glass) 70%,transparent) 85%)}.game.on{cursor:none}
-.game>canvas{position:absolute;inset:0;width:100%;height:100%;mask-image:linear-gradient(transparent 29%,#000 48%)}
+.game>canvas{position:absolute;inset:0;width:100%;height:100%;mask-image:linear-gradient(transparent 2%,#000 24%)}
 .tally{position:absolute;left:3vw;bottom:38vh;min-width:150px;padding:12px 16px;background:color-mix(in oklab,var(--glass) 86%,transparent);border-radius:max(4px,var(--radius));font-variant-numeric:tabular-nums}.tally.right{left:auto;right:3vw}.tally span{display:block;color:var(--glow2)}.tally strong{display:block;font-weight:650;font-size:clamp(24px,3.4vw,46px);line-height:1.1}
 .tally b{display:block;font-weight:750;font-size:clamp(20px,2.4vw,32px);color:var(--glow2)}.tally b[data-full=true]{color:var(--hot)}
 .along{position:absolute;left:0;right:0;top:0;height:4px;background:color-mix(in oklab,var(--glow) 18%,transparent)}.along i{display:block;height:100%;background:var(--hot);transform-origin:0 0;transform:scaleX(0)}
@@ -205,3 +205,6 @@ select option{background:var(--well);color:var(--ink)}::placeholder{color:var(--
 .binds:has(small){padding-bottom:16px}.binds button{position:relative}.binds small{position:absolute;left:50%;top:100%;translate:-50% 3px;font-weight:560;font-size:12px;color:var(--ink2);white-space:nowrap}
 .padline{display:flex;align-items:center;gap:14px;color:var(--ink2)}.padline span{flex:1}.padline strong{color:var(--ink)}
 .fuel{height:9px;margin-top:9px;border-radius:9px;overflow:hidden;background:color-mix(in oklab,var(--glow) 20%,transparent)}.fuel i{display:block;height:100%;background:#46beff;transform-origin:0 0;transform:scaleX(0)}.tally .hint{visibility:hidden;font-weight:650;color:var(--glow);margin-top:4px}.tally[data-power=ready] .hint{visibility:visible}.tally[data-power=ready] .fuel{box-shadow:0 0 0 2px #46beff,0 0 14px #46beff}
+.opts .wide{grid-column:1/-1}.tune{min-width:min(440px,calc(100% - 32px))}.sheet.tune.picture[role=dialog]{top:16px;translate:-50% 0;gap:10px;padding:14px 20px;background:color-mix(in oklab,var(--well) 92%,transparent)}.dots{display:flex;gap:8px}.dots i{width:14px;height:14px;border-radius:50%;background:color-mix(in oklab,var(--ink) 20%,transparent)}.dots i.on{background:var(--ink)}
+.delay{display:flex;align-items:center;gap:10px}.delay span{flex:1;color:var(--ink2)}.delay strong{display:block;color:var(--ink);font-size:15px}.delay b{min-width:72px;text-align:center;font-size:18px;font-weight:660;font-variant-numeric:tabular-nums}.delay .btn{min-width:38px;text-align:center}
+.camera{display:flex;align-items:center;gap:10px}.camera span{flex:none}.camera small{color:var(--ink2)}

@@ -49,9 +49,11 @@ The Lyrics tab follows the song and jumps to any line you click. The current lin
 **Game** (or G) turns the song you picked into a five-lane rhythm game. Faceplate listens to the whole file first, finds the struck notes, the beat and the pitch of each one, and lays them out for Easy to Expert. Pick the whole song, or just its guitar, bass, drums or vocals: the first time, the song is taken apart in the background, which takes 10 to 20 seconds. It works with your own files only, because streams cannot be read ahead.
 
 - Keys are A S J K L and can be changed.
-- Notes that glow blue fill the power bar. From half full, Space doubles the score until it runs out.
-- **Strum** plays like a guitar: hold the frets and strum with the up or down arrow. Notes with a white top can be hammered on or pulled off without a strum.
-- Guitar controllers are recognised by themselves when Windows sees them as one. Tilt or Back sets off the power, and the whammy bar fills it on held blue notes. **Set up controller** teaches Faceplate any other kind.
+- Stars fill the power bar. From half full, Space doubles the score until it runs out.
+- **Strum** plays like a guitar: hold the frets and strum with the up or down arrow. Notes with a plain white top and no black ring can be hammered on or pulled off without a strum.
+- **Lefty flip** mirrors the neck. **Camera** sets how far you look down on it, and is on the pause screen too, where you can see it change.
+- **Calibrate** measures how late your sound and your screen are: tap along to clicks, then to notes, and check or adjust the two numbers before saving.
+- Guitar controllers are recognised by themselves when Windows sees them as one. Tilt or Back sets off the power, and the whammy bar fills it on held stars. **Set up controller** teaches Faceplate any other kind.
 
 ## Sculpted themes
 
@@ -59,7 +61,7 @@ The pieces on the frame react to the music, and each theme brings its own visual
 
 The skull in Hive sings along. Faceplate separates the voice from each song once, in the background, with [Spleeter](https://github.com/deezer/spleeter) (MIT, in the [ONNX conversion](https://huggingface.co/Best-Practice/spleeter-4stems-onnx) by Best-Practice, Apache-2.0), and keeps only how open the mouth should be. Streams cannot be looked at ahead, so there it follows the middle of the mix and the timed lyrics.
 
-Hive, Lazy tabby, Deep space and Dash 2001 use artwork modelled in Blender by `art/make_skins.py`. Run `art/render.ps1` to render it again.
+Hive, Lazy tabby, Deep space and Dash 2001 use artwork modelled in Blender by `art/make_skins.py`. The notes and buttons in the game come from `art/make_gems.py`. Run `art/render.ps1` to render them again.
 
 ## Layout
 

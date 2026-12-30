@@ -223,6 +223,7 @@ sealed partial class MainForm : Form
                 _ = Task.Run(() => { try { _voice.Find(t, start, (from, v) => Ui(() => { if (!stop.IsCancellationRequested) Send("voice", new { id = t.Id, from, v = Convert.ToBase64String(v) }); }), stop.Token); } catch (OperationCanceledException) { } catch (Exception e) { Store.Log($"Voice: {e.Message}"); } });
                 return "";
             }
+            case "ticks": _queue.PlayAside(await Task.Run(Chart.Ticks)); return null;
             case "guitar": return Controllers.Guitar();
             case "chart": { var t = Find(); var shown = -1; return await _chart.Json(t, Enum.Parse<Chart.Part>(Str("part"), true), v => { var now = (int)(v * 50); if (now != shown) { shown = now; Ui(() => Send("splitting", new { id = t.Id, v })); } }, _closing.Token); }
             case "waveform": return await Waveform(Find());

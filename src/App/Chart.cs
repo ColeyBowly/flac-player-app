@@ -40,6 +40,15 @@ sealed class Chart(IAudioFiles files, Stems stems)
         }
         finally { _one.Release(); }
     }
+    /// <summary>A minute of clicks, three quarters of a second apart from the first at <see cref="TickStart"/>, to measure how late the sound is.</summary>
+    public const double TickStart = 1.5, TickEvery = .75;
+    public static string Ticks()
+    {
+        var file = Path.Combine(Store.CacheDir("charts"), "ticks-1.wav"); if (File.Exists(file)) return file; const int n = Rate * 60; var pcm = new short[n];
+        for (var k = 0; TickStart + k * TickEvery < 59; k++) { var o = (int)Math.Round((TickStart + k * TickEvery) * Rate); for (var i = 0; i < Rate / 25; i++) { var t = (double)i / Rate; pcm[o + i] = (short)(11000 * Math.Min(1, t / .0008) * Math.Exp(-t * 110) * (Math.Sin(2 * Math.PI * 1200 * t) + .4 * Math.Sin(2 * Math.PI * 2700 * t))); } }
+        var part = file + ".part"; using (var w = new BinaryWriter(File.Create(part))) { w.Write("RIFF"u8); w.Write(36 + n * 4); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)2); w.Write(Rate); w.Write(Rate * 4); w.Write((short)4); w.Write((short)16); w.Write("data"u8); w.Write(n * 4); foreach (var v in pcm) { w.Write(v); w.Write(v); } }
+        File.Move(part, file, true); return file;
+    }
     public static float[] Mono(float[] pcm) { var o = new float[pcm.Length / 2]; for (var i = 0; i < o.Length; i++) o[i] = (pcm[i * 2] + pcm[i * 2 + 1]) * .5f; return o; }
 
     // ---- listening ----

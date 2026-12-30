@@ -25,14 +25,19 @@ function pressed(p: Gamepad): Set<number> { const o = new Set<number>(), r = res
 const SETUP = ['the green fret', 'the red fret', 'the yellow fret', 'the blue fret', 'the orange fret', 'strum up', 'strum down', 'the button for power'], GUITAR = [0, 1, 3, 2, 4, 12, 13, 8], PAD = [6, 4, 5, 7, 0, 12, 13, 8];
 const show = (k: string) => k === ' ' ? 'Space' : k.length === 1 ? k.toUpperCase() : k.replace('Arrow', '');
 const AHEAD = [2.3, 2, 1.7, 1.4], SPEEDS = [['Slow', 1.35], ['Normal', 1], ['Fast', .75]] as const, LEAD = 2.2;
-type Phase = 'menu' | 'play' | 'pause' | 'done';
+type Phase = 'menu' | 'play' | 'pause' | 'done' | 'tune';
+/** Measuring delays. First the player taps along to clicks with nothing to look at, then to silent notes. Both answers include the player's own habit, which is what makes them right. */
+interface Tune { step: 'sound' | 'picture' | 'result'; taps: number; again: boolean; shift: number; video: number }
+const TICK = .75, TICK0 = 1.5, WARM = 3, TAPS = 12, SILENT: Chart = { bpm: 80, bar: 0, beats: Array.from({ length: 80 }, (_, i) => TICK0 + i * TICK), levels: [Array.from({ length: 80 }, (_, i) => [TICK0 + i * TICK, 4, 0]).flat()] };
+const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
+const cap = (v: number) => Math.max(-300, Math.min(500, Math.round(v)));
 
 export function Game({ audio }: { audio: Audio }) {
-  const t = game.value!, o = prefs.value.game, canvas = useRef<HTMLCanvasElement>(null), [charts, setCharts] = useState<Partial<Record<Part, Chart>>>({}), [problem, setProblem] = useState(''), [setup, setSetup] = useState(-1), [guitar, setGuitar] = useState(false), [phase, setPhase] = useState<Phase>('menu'), [auto, setAuto] = useState(false), [bind, setBind] = useState(-1), [record, setRecord] = useState(false);
+  const t = game.value!, o = prefs.value.game, canvas = useRef<HTMLCanvasElement>(null), [charts, setCharts] = useState<Partial<Record<Part, Chart>>>({}), [problem, setProblem] = useState(''), [setup, setSetup] = useState(-1), [guitar, setGuitar] = useState(false), [phase, setPhase] = useState<Phase>('menu'), [auto, setAuto] = useState(false), [bind, setBind] = useState(-1), [record, setRecord] = useState(false), [tune, setTune] = useState<Tune | null>(null);
   const score = useRef<HTMLElement>(null), times = useRef<HTMLElement>(null), streak = useRef<HTMLElement>(null), fuel = useRef<HTMLElement>(null), hint = useRef<HTMLElement>(null), bar = useRef<HTMLElement>(null), count = useRef<HTMLDivElement>(null);
   // Everything the frame loop and the keys share. Not state, since it changes hundreds of times a second.
-  const m = useRef({ phase: 'menu' as Phase, now: 0, last: 0, round: null as Round | null, asked: false, wait: 0, stuck: 0, started: false, auto: false, neck: null as Neck | null, pads: {} as Record<string, Set<number>>, axes: {} as Record<string, readonly number[]>, whammy: 0, padded: false, setup: -1, made: [] as number[], bind: -1, end: 0, chart: null as Chart | null }).current;
-  const go = (p: Phase) => { m.phase = p; setPhase(p); }; m.bind = bind; m.setup = setup; const chart = charts[o.part] ?? null, thin = !!chart && chart.levels[3].length < 60; m.chart = chart;
+  const m = useRef({ tune: null as Tune | null, taps: [] as number[], back: 'menu' as Phase, phase: 'menu' as Phase, now: 0, last: 0, round: null as Round | null, asked: false, wait: 0, stuck: 0, started: false, auto: false, neck: null as Neck | null, pads: {} as Record<string, Set<number>>, axes: {} as Record<string, readonly number[]>, whammy: 0, padded: false, setup: -1, made: [] as number[], bind: -1, end: 0, chart: null as Chart | null }).current;
+  const go = (p: Phase) => { m.phase = p; setPhase(p); }; m.bind = bind; m.setup = setup; m.tune = tune; const chart = charts[o.part] ?? null, thin = !!chart && chart.levels[3].length < 60; m.chart = chart;
 
   useEffect(() => { let dead = false; if (playing.value) act('toggle');
     act<boolean>('guitar').then(v => { if (!dead && v) { setGuitar(true); if (!prefs.value.game.strum) setGame({ strum: true }); } });
@@ -42,6 +47,14 @@ export function Game({ audio }: { audio: Audio }) {
 
   const begin = (watch: boolean) => { const c = chart; if (!c) return; if (playing.value) act('toggle'); const g = prefs.value.game, r = m.round = new Round(c.levels[g.level], LANES[g.level], g.strum && !watch && g.part !== 'drums', c), neck = m.neck!;
     r.onHit = (l, s) => neck.hit(l, s, r.lanes); r.onDrop = () => neck.drop(); r.onPower = on => neck.power(on); const l = c.levels[g.level]; m.end = l[l.length - 3] + l[l.length - 1] + 2; m.now = -LEAD; m.asked = m.started = false; m.wait = m.stuck = 0; m.auto = watch; setAuto(watch); setRecord(false); go('play'); (document.activeElement as HTMLElement)?.blur?.(); };
+  const tuneTo = (step: Tune['step'], more: Partial<Tune> = {}) => { const g = prefs.value.game; m.taps = []; m.started = false; m.stuck = 0; if (playing.value) act('stop'); setTune({ shift: g.shift, video: g.video, ...m.tune, step, taps: 0, again: false, ...more }); m.now = -.5; go('tune');
+    if (step === 'sound') setTimeout(() => act('ticks'), 120); if (step === 'picture') m.round = new Round(SILENT.levels[0], 5, false, SILENT); (document.activeElement as HTMLElement)?.blur?.(); };
+  const tuneOver = (save: boolean) => { if (m.tune?.step === 'sound') act('stop'); if (save && m.tune) { setGame({ shift: m.tune.shift, video: m.tune.video }); say('Timing saved'); } setTune(null); m.round = null; go('menu'); };
+  const tap = (stamp: number) => { const q = m.tune; if (m.phase !== 'tune' || !q || q.step === 'result' || !m.started) return; const at = m.now + Math.max(-.05, Math.min(.05, (stamp - m.last) / 1000)); if (at < TICK0 - .3) return;
+    // Late by anything up to most of a click. A little early is a person, not a delay.
+    let e = ((at - TICK0) % TICK + TICK) % TICK; if (e > TICK - .2) e -= TICK; m.taps.push(e * 1000); if (q.step === 'picture') m.neck!.hit(2, true, 5); const n = m.taps.length - WARM; if (n < TAPS) { setTune({ ...q, taps: Math.max(0, n), again: false }); return; }
+    const kept = m.taps.slice(WARM), mid = middle(kept), loose = middle(kept.map(v => Math.abs(v - mid))); if (loose > 45) return tuneTo(q.step, { again: true });
+    if (q.step === 'sound') { act('stop'); tuneTo('picture', { shift: cap(mid) }); } else { m.round = null; setTune({ ...q, step: 'result', video: cap(mid) }); } };
   const pause = () => { if (m.phase !== 'play') return; if (m.asked && live.playing) act('toggle'); go('pause'); };
   const resume = () => { m.wait = 1.5; m.stuck = 0; go('play'); (document.activeElement as HTMLElement)?.blur?.(); };
   const finish = () => { if (m.phase !== 'play') return; const r = m.round!; if (!m.auto) { const g = prefs.value.game, k = bestKey(t, g.level, g), was = g.best[k]; if (r.score > (was?.score ?? 0)) { setRecord(true); setGame({ best: { ...g.best, [k]: { score: Math.round(r.score), stars: r.stars } } }); } } go('done'); };
@@ -49,12 +62,17 @@ export function Game({ audio }: { audio: Audio }) {
   useEffect(() => {
     const neck = m.neck = new Neck(canvas.current!); let raf = 0; m.last = performance.now();
     const heard = (stamp: number) => m.now + Math.max(-.05, Math.min(.05, (stamp - m.last) / 1000)) - prefs.value.game.shift / 1000;
+    const laneOf = (i: number) => { const n = m.round?.lanes ?? 5; return i >= 0 && i < n && prefs.value.game.lefty ? n - 1 - i : i; };
     const press = (l: number, stamp: number) => { if (m.phase === 'play' && !m.auto && m.wait <= 0) m.round!.press(l, heard(stamp)); else if (m.round && m.phase === 'play' && !m.auto) m.round.held[l] = true; };
     const release = (l: number, stamp: number) => m.round?.release(l, heard(stamp)), ignite = () => { if (m.phase === 'play' && !m.auto) m.round!.ignite(); };
     const strike = (stamp: number) => { if (m.phase === 'play' && !m.auto && m.round!.strum && m.wait <= 0) m.round!.strike(heard(stamp)); };
     const frame = (stamp: number) => {
       raf = requestAnimationFrame(frame); const dt = Math.min(.1, (stamp - m.last) / 1000); m.last = stamp; m.whammy -= dt * 1000; pads(stamp); const r = m.round, c = m.chart;
-      if (!r || !c || m.phase === 'menu') return;
+      if (m.phase === 'tune') { const q = m.tune, g = prefs.value.game; if (!q || q.step === 'result') return neck.clear();
+        if (q.step === 'sound') { neck.clear(); if (live.playing && live.position > 0 && (m.started || live.position < 3)) { const off = live.position - m.now - dt; m.now += dt; m.now += !m.started || Math.abs(off) > .15 ? off : off * Math.min(1, dt * 5); m.started = true; m.stuck = 0; if (m.now > 50) tuneTo('sound'); } else if ((m.stuck += dt) > 6) { say('The clicks did not play', true); tuneOver(false); } }
+        else { m.started = true; m.now += dt; if (m.now > 55) tuneTo('picture'); else if (r) neck.draw(m.now, dt, r, SILENT, 1.7, pal.value, 0, null, g.lefty, g.camera); }
+        return; }
+      if (m.phase === 'menu') { neck.clear(); return; } if (!r || !c) return;
       if (m.phase === 'play') {
         if (m.wait > 0) { if ((m.wait -= dt) <= 0) act('toggle'); }
         else if (!m.started) {
@@ -63,9 +81,9 @@ export function Game({ audio }: { audio: Audio }) {
           if (m.asked && live.playing && live.position > 0 && live.position < 1.5) { m.started = true; m.now = live.position; } else if (m.asked && (m.stuck += dt) > 6) { say('The song did not start', true); go('menu'); }
         } else if (live.playing && current.value?.id === t.id) { m.stuck = 0; if (live.position < m.now - 5) { finish(); return; } const off = live.position - m.now - dt; m.now += dt; m.now += Math.abs(off) > .15 ? off : off * Math.min(1, dt * 5); if (m.now > m.end) finish(); }
         else if ((m.stuck += dt) > .35) { if (m.now > m.end - 2.5 || current.value?.id !== t.id) finish(); else if (m.phase === 'play') go('pause'); }
-        if (m.phase === 'play') r.update(m.now - prefs.value.game.shift / 1000, m.auto, m.whammy > 0);
+        const seen = m.now + (prefs.value.game.video - prefs.value.game.shift) / 1000; if (m.phase === 'play') r.update(m.auto ? seen : m.now - prefs.value.game.shift / 1000, m.auto, m.whammy > 0);
       }
-      const g = prefs.value.game; neck.draw(m.now, dt, r, c, AHEAD[g.level] * g.speed, pal.value, audio.beat, m.padded ? null : g.keys.map(show));
+      const g = prefs.value.game; neck.draw(m.now + (g.video - g.shift) / 1000, dt, r, c, AHEAD[g.level] * g.speed, pal.value, audio.beat, m.padded ? null : g.keys.map(show), g.lefty, g.camera);
       if (score.current) { const put = (e: HTMLElement | null, v: string) => { if (e && e.textContent !== v) e.textContent = v; }; put(score.current, Math.round(r.score).toLocaleString('en-US')); put(times.current, r.times + '×'); put(hint.current, m.padded ? 'Power ready' : 'Space for power'); put(streak.current, String(r.streak)); bar.current!.style.transform = `scaleX(${Math.max(0, Math.min(1, m.now / t.dur))})`;
         const n = m.phase !== 'play' ? '' : m.wait > 0 ? String(Math.ceil(m.wait * 2)) : !m.started && m.now < -.05 ? String(Math.ceil(-m.now / LEAD * 3)) : ''; put(count.current, n); times.current!.dataset.full = String(r.base === 4 || r.burning); fuel.current!.style.transform = `scaleX(${r.power})`; const f = fuel.current!.parentElement!.parentElement!, state = r.burning ? 'on' : r.power >= .5 ? 'ready' : ''; if (f.dataset.power !== state) f.dataset.power = state; }
     };
@@ -74,42 +92,52 @@ export function Game({ audio }: { audio: Audio }) {
       for (const p of navigator.getGamepads()) { if (!p) continue; const now = pressed(p), was = m.pads[p.id + p.index] ?? now, made = g.pads[p.id], map = made ?? (g.strum ? GUITAR : PAD); m.pads[p.id + p.index] = now;
         const old = m.axes[p.id + p.index]; m.axes[p.id + p.index] = [...p.axes]; if (old && p.axes.some((v, a) => a !== 3 && Math.abs(v - old[a]) > .03 && !map.includes(100 + a * 2) && !map.includes(101 + a * 2))) m.whammy = 180;
         for (const i of now) { if (was.has(i)) continue; if (m.setup >= 0) { if (m.made.includes(i)) continue; m.made.push(i); if (m.made.length === SETUP.length) { setGame({ strum: true, pads: { ...prefs.value.game.pads, [p.id]: m.made } }); setSetup(-1); say('Controller ready'); } else setSetup(m.made.length); return; }
-          m.padded = true; const l = map.indexOf(i); if (l >= 0 && l < 5) press(l, stamp); else if (l === 5 || l === 6) strike(stamp); else if (l === 7 || !made && g.strum && (i === 106 || i === 107)) ignite(); else if (!made && i === 9) m.phase === 'play' ? pause() : m.phase === 'pause' && resume(); }
+          m.padded = true; if (m.phase === 'tune') { tap(stamp); continue; } const l = map.indexOf(i); if (l >= 0 && l < 5) press(l, stamp); else if (l === 5 || l === 6) strike(stamp); else if (l === 7 || !made && g.strum && (i === 106 || i === 107)) ignite(); else if (!made && i === 9) m.phase === 'play' ? pause() : m.phase === 'pause' && resume(); }
         for (const i of was) if (!now.has(i)) { const l = map.indexOf(i); if (l >= 0 && l < 5) release(l, stamp); } } };
     const down = (e: KeyboardEvent) => {
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, g = prefs.value.game; e.stopImmediatePropagation(); if (e.ctrlKey || e.altKey || e.metaKey) return; m.padded = false; if (m.setup >= 0) { if (k === 'Escape') setSetup(-1); e.preventDefault(); return; }
       if (m.bind >= 0) { e.preventDefault(); if (k !== 'Escape' && !['Shift', 'Tab'].includes(k)) { const keys = [...g.keys], was = keys.indexOf(k); if (was >= 0) keys[was] = keys[m.bind]; keys[m.bind] = k; setGame({ keys }); } setBind(-1); return; }
       if (k === 'Escape') { e.preventDefault(); if (!e.repeat) m.phase === 'play' ? pause() : m.phase === 'pause' ? resume() : closeGame(); return; }
-      if (m.phase === 'play') { e.preventDefault(); if (e.repeat) return; const l = g.keys.indexOf(k); if (l >= 0) press(l, e.timeStamp); else if (g.strum && ['ArrowUp', 'ArrowDown', 'Enter', 'Shift'].includes(k)) strike(e.timeStamp); else if (k === ' ') ignite(); else if (k === 'f' || k === 'F11') act('window', { cmd: 'full' }); return; }
+      if (m.phase === 'tune') { if (k === 'Escape') { e.preventDefault(); tuneOver(false); } else if (m.tune?.step !== 'result') { e.preventDefault(); if (!e.repeat) tap(e.timeStamp); } return; }
+      if (m.phase === 'play') { e.preventDefault(); if (e.repeat) return; const l = laneOf(g.keys.indexOf(k)); if (l >= 0) press(l, e.timeStamp); else if (g.strum && ['ArrowUp', 'ArrowDown', 'Enter', 'Shift'].includes(k)) strike(e.timeStamp); else if (k === ' ') ignite(); else if (k === 'f' || k === 'F11') act('window', { cmd: 'full' }); return; }
       if (k === 'f' || k === 'F11') { e.preventDefault(); act('window', { cmd: 'full' }); }
     };
-    const up = (e: KeyboardEvent) => { const l = prefs.value.game.keys.indexOf(e.key.length === 1 ? e.key.toLowerCase() : e.key); if (l >= 0) release(l, e.timeStamp); };
+    const up = (e: KeyboardEvent) => { const l = laneOf(prefs.value.game.keys.indexOf(e.key.length === 1 ? e.key.toLowerCase() : e.key)); if (l >= 0) release(l, e.timeStamp); };
     const away = () => { m.round?.held.fill(false); if (!m.auto) pause(); };
     raf = requestAnimationFrame(frame); addEventListener('keydown', down, true); addEventListener('keyup', up, true); addEventListener('blur', away);
-    return () => { cancelAnimationFrame(raf); removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); removeEventListener('blur', away); if (m.phase === 'play' && m.asked && live.playing) act('toggle'); };
+    return () => { cancelAnimationFrame(raf); removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); removeEventListener('blur', away); if (m.phase === 'play' && m.asked && live.playing) act('toggle'); else if (m.phase === 'tune') act('stop'); };
   }, []);
 
   const best = o.best[bestKey(t, o.level, o)], r = m.round, n = LANES[o.level], song = <header>{artUrl(t) && <img src={artUrl(t, 'l')} alt="" />}<div><h2>{t.title}</h2><p>{t.artist}</p></div></header>;
   const off = r && !auto && r.early.length >= 30 ? Math.round([...r.early].sort((a, b) => a - b)[r.early.length >> 1] * 1000) : 0;
   return <div class={'game' + (phase === 'play' ? ' on' : '')}>
     <canvas ref={canvas} aria-hidden="true" />
-    {phase !== 'menu' && <><div class="tally"><span>Score</span><strong ref={score}>0</strong></div><div class="tally right"><span>Streak</span><strong ref={streak}>0</strong><b ref={times}>1×</b><div class="fuel"><i ref={fuel} /></div><span class="hint" ref={hint}>Space for power</span></div><div class="along"><i ref={bar} /></div><div class="count" ref={count} /></>}
+    {phase !== 'menu' && phase !== 'tune' && <><div class="tally"><span>Score</span><strong ref={score}>0</strong></div><div class="tally right"><span>Streak</span><strong ref={streak}>0</strong><b ref={times}>1×</b><div class="fuel"><i ref={fuel} /></div><span class="hint" ref={hint}>Space for power</span></div><div class="along"><i ref={bar} /></div><div class="count" ref={count} /></>}
     {auto && phase === 'play' && <div class="note">Playing itself. Esc to stop.</div>}
     {phase === 'menu' && <div class="sheet" role="dialog" aria-label="Play along">{song}
       <div class="parts" role="radiogroup" aria-label="Instrument">{PARTS.map(([p, name, hint]) => { const c = charts[p], none = !!c && c.levels[3].length < 60; return <button key={p} role="radio" aria-checked={o.part === p} title={none ? 'There is not enough of this in the song' : hint} disabled={none} onClick={() => setGame({ part: p })}>{name}</button>; })}</div>
       <div class="levels" role="radiogroup" aria-label="Difficulty">{LEVELS.map((l, i) => { const b = o.best[bestKey(t, i, o)]; return <button key={l} role="radio" aria-checked={o.level === i} onClick={() => setGame({ level: i })}><strong>{l}</strong><span>{chart ? `${chart.levels[i].length / 3} notes` : `${LANES[i]} keys`}</span><Stars n={b?.stars ?? 0} /></button>; })}</div>
-      <div class="binds"><span>{bind >= 0 ? 'Press the key you want' : o.strum ? 'Hold these' : 'Your keys'}</span>{o.keys.slice(0, n).map((k, i) => <button key={i} class={'l' + i} aria-pressed={bind === i} title="Change this key" onClick={e => { setBind(bind === i ? -1 : i); e.currentTarget.blur(); }}>{bind === i ? '?' : show(k)}{o.part === 'drums' && <small>{KIT[o.level][i]}</small>}</button>)}</div>
+      <div class="binds"><span>{bind >= 0 ? 'Press the key you want' : o.strum ? 'Hold these' : 'Your keys'}</span>{o.keys.slice(0, n).map((k, i) => { const l = o.lefty ? n - 1 - i : i; return <button key={i} class={'l' + l} aria-pressed={bind === i} title="Change this key" onClick={e => { setBind(bind === i ? -1 : i); e.currentTarget.blur(); }}>{bind === i ? '?' : show(k)}{o.part === 'drums' && <small>{KIT[o.level][l]}</small>}</button>; })}</div>
       <div class="opts"><div class="choice" role="radiogroup" aria-label="Note speed">{SPEEDS.map(([l, v]) => <button key={l} role="radio" aria-checked={o.speed === v} onClick={() => setGame({ speed: v })}>{l}</button>)}</div>
-        <label class="check"><input type="checkbox" checked={o.strum} onChange={e => setGame({ strum: e.currentTarget.checked })} /><span>Strum<small>Hold the keys and strum with ↑ or ↓. Notes with a white top can be hammered on without a strum.</small></span></label></div>
-      <div class="padline"><span>{setup >= 0 ? <>On the controller, press <strong>{SETUP[setup]}</strong>. Esc to cancel.</> : guitar ? 'Guitar controller found. Tilt it, or press Back, for power.' : 'Guitar controllers work too. If yours has the wrong buttons, set it up.'}</span>{setup < 0 && <button class="btn" onClick={e => { m.made = []; setSetup(0); e.currentTarget.blur(); }}>Set up controller</button>}</div>
+        <label class="check"><input type="checkbox" checked={o.lefty} onChange={e => setGame({ lefty: e.currentTarget.checked })} /><span>Lefty flip<small>Mirrors the neck, with green on the right.</small></span></label>
+        <label class="check wide"><input type="checkbox" checked={o.strum} onChange={e => setGame({ strum: e.currentTarget.checked })} /><span>Strum<small>Hold the keys and strum with ↑ or ↓. Notes with a plain white top, no black ring, can be hammered on without a strum.</small></span></label><Camera /></div>
+      <div class="padline"><span>{setup >= 0 ? <>On the controller, press <strong>{SETUP[setup]}</strong>. Esc to cancel.</> : guitar ? 'Guitar controller found. Tilt it, or press Back, for power.' : 'Notes feel early or late? Calibrate. Guitar has the wrong buttons? Set it up.'}</span>{setup < 0 && <button class="btn" onClick={() => tuneTo('sound')}>Calibrate</button>}{setup < 0 && <button class="btn" onClick={e => { m.made = []; setSetup(0); e.currentTarget.blur(); }}>Set up controller</button>}</div>
       {problem || thin ? <p class="bad">{problem || (o.part === 'everything' ? 'There are not enough clear notes in this song to play along to.' : 'There is not enough of that in this song. Pick another instrument.')}</p> : best && <p>Your best is {best.score.toLocaleString('en-US')}.</p>}
       <footer><button class="btn go" disabled={!chart || thin} onClick={() => begin(false)}>{chart || problem ? 'Start' : o.part === 'everything' || !charts.everything ? 'Listening to the song…' : `Picking out the instruments… ${splitting.value.id === t.id ? Math.round(splitting.value.v * 100) : 0}%`}</button><button class="btn" disabled={!chart || thin} onClick={() => begin(true)}>Watch it play</button><button class="btn" onClick={closeGame}>Close</button></footer></div>}
-    {phase === 'pause' && <div class="sheet small" role="dialog" aria-label="Paused"><h2>Paused</h2><footer><button class="btn go" onClick={resume}>Keep playing</button><button class="btn" onClick={() => begin(auto)}>Start over</button><button class="btn" onClick={() => go('menu')}>Change level</button><button class="btn" onClick={closeGame}>Quit</button></footer></div>}
+    {tune && phase === 'tune' && (tune.step === 'result' ? <div class="sheet small tune" role="dialog" aria-label="Calibration"><h2>Timing</h2>
+        <Delay name="Sound" hint="How late you hear the song" v={tune.shift} on={shift => setTune({ ...tune, shift })} /><Delay name="Picture" hint="How late you see the notes" v={tune.video} on={video => setTune({ ...tune, video })} />
+        <p>These include how you naturally tap, so do it again if it felt off.</p>
+        <footer><button class="btn go" onClick={() => tuneOver(true)}>Save</button><button class="btn" onClick={() => tuneTo('sound')}>Do it again</button><button class="btn" onClick={() => { setTune({ ...tune, shift: 0, video: 0 }); }}>Set both to 0</button><button class="btn" onClick={() => tuneOver(false)}>Cancel</button></footer></div>
+      : <div class={'sheet small tune ' + tune.step} role="dialog" aria-label="Calibration"><h2>{tune.step === 'sound' ? 'Step 1 of 2: listen' : 'Step 2 of 2: watch'}</h2><p>{tune.step === 'sound' ? 'Press any key, or strum, on every click you hear.' : 'No sound this time. Press when each note is right on the yellow button.'}</p>{tune.again && <p class="bad">Those were uneven, so let's try that part again.</p>}
+        <div class="dots" role="img" aria-label={`${tune.taps} of ${TAPS}`}>{Array.from({ length: TAPS }, (_, i) => <i key={i} class={i < tune.taps ? 'on' : ''} />)}</div><footer><button class="btn" onClick={() => tuneOver(false)}>Cancel</button></footer></div>)}
+    {phase === 'pause' && <div class="sheet small" role="dialog" aria-label="Paused"><h2>Paused</h2><Camera /><footer><button class="btn go" onClick={resume}>Keep playing</button><button class="btn" onClick={() => begin(auto)}>Start over</button><button class="btn" onClick={() => go('menu')}>Change level</button><button class="btn" onClick={closeGame}>Quit</button></footer></div>}
     {phase === 'done' && r && <div class="sheet" role="dialog" aria-label="Results">{song}<Stars n={r.stars} big />
       <dl><div><dt>Score</dt><dd>{Math.round(r.score).toLocaleString('en-US')}</dd></div><div><dt>Notes hit</dt><dd>{Math.round(r.accuracy * 100)}%</dd></div><div><dt>Longest streak</dt><dd>{r.best}</dd></div></dl>
       {auto ? <p>That was the computer. Your turn.</p> : record && <p class="new">New best on {LEVELS[o.level]}{o.part === 'everything' ? '' : ` ${PARTS.find(p => p[0] === o.part)![1].toLowerCase()}`}!</p>}
-      {Math.abs(off) >= 12 && <p class="shift">You hit most notes about {Math.abs(off)} ms {off > 0 ? 'late' : 'early'}, which is often a delay in the screen or headphones. <button class="btn" onClick={() => { setGame({ shift: Math.max(-200, Math.min(200, o.shift + off)) }); r.early = []; say('Timing adjusted'); }}>Adjust the timing</button></p>}
+      {Math.abs(off) >= 12 && <p class="shift">You hit most notes about {Math.abs(off)} ms {off > 0 ? 'late' : 'early'}, which is often a delay in the screen or headphones. <button class="btn" onClick={() => { setGame({ shift: cap(o.shift + off), video: cap(o.video + off) }); r.early = []; say('Timing adjusted'); }}>Adjust the timing</button></p>}
       <footer><button class="btn go" onClick={() => begin(false)}>{auto ? 'Play it yourself' : 'Play again'}</button><button class="btn" onClick={() => go('menu')}>Change level</button>{current.value && current.value.id !== t.id && current.value.id > 0 && <button class="btn" onClick={() => { closeGame(); setTimeout(openGame); }}>Next song</button>}<button class="btn" onClick={closeGame}>Close</button></footer></div>}
   </div>;
 }
+const Camera = () => { const v = prefs.value.game.camera; return <label class="field wide camera"><span>Camera</span><small>Low</small><input type="range" min="0" max="1" step="0.05" aria-label="Camera height" value={v} style={{ '--v': v * 100 + '%' }} onInput={e => setGame({ camera: +e.currentTarget.value })} /><small>High</small></label>; };
+const Delay = ({ name, hint, v, on }: { name: string; hint: string; v: number; on: (v: number) => void }) => <div class="delay"><span><strong>{name}</strong>{hint}</span><button class="btn" aria-label={`${name}: 5 ms less`} onClick={() => on(cap(v - 5))}>−</button><b>{v} ms</b><button class="btn" aria-label={`${name}: 5 ms more`} onClick={() => on(cap(v + 5))}>+</button></div>;
 const Stars = ({ n, big }: { n: number; big?: boolean }) => <div class={'stars' + (big ? ' big' : '')} role="img" aria-label={`${n} of 5 stars`}>{[0, 1, 2, 3, 4].map(i => <i key={i} class={i < n ? 'on' : ''}>★</i>)}</div>;
