@@ -44,6 +44,10 @@ The Apple Music tab is Apple's own web player: sign in there with your Apple Acc
 
 The Lyrics tab follows the song and jumps to any line you click. The current line also shows over the visualizer and in full screen (L hides it). Words come from a `.lrc` file beside the song, then the song's own tags, then [LRCLIB](https://lrclib.net), a free public library. An online lookup sends the title, artist, album and length, and can be turned off under Options in the tab.
 
+## Game
+
+**Game** (or G) turns the song you picked into a five-lane rhythm game. Faceplate listens to the whole file first, finds the struck notes, the beat and the pitch of each one, and lays them out for Easy to Expert. This takes a few seconds once per song. Keys are A S J K L and can be changed; Strum mode is for guitar controllers. It works with your own files only, because streams cannot be read ahead.
+
 ## Sculpted themes
 
 The pieces on the frame react to the music, and each theme brings its own visualizer unless **Match the theme** is off in Visuals.

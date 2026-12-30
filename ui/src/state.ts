@@ -20,12 +20,15 @@ export interface EngineCfg {
   preampDb: number; replayGain: 'Off' | 'Track' | 'Album'; releaseOnPause: boolean;
 }
 export interface VisPrefs { id: string; gain: number; fall: number; bars: number; detail: number; milkSecs: number; milkPreset: string; fps: number }
-export interface Prefs { themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean; visByTheme: boolean; themeVis: Record<string, string>; lyricShow: boolean; lyricOnline: boolean; lyricShift: Record<string, number>; autoUpdate: boolean }
+/** level 0 to 3. speed stretches how long notes are in view. shift is how late you hear and see things, in milliseconds. */
+export interface GamePrefs { level: number; speed: number; shift: number; strum: boolean; keys: string[]; best: Record<string, { score: number; stars: number }> }
+export interface Prefs { game: GamePrefs; themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean; visByTheme: boolean; themeVis: Record<string, string>; lyricShow: boolean; lyricOnline: boolean; lyricShift: Record<string, number>; autoUpdate: boolean }
 export type Side = 'queue' | 'lyrics' | 'eq' | 'visual' | 'theme' | 'settings';
 export type View = { kind: 'albums' } | { kind: 'artists' } | { kind: 'tracks' } | { kind: 'playlists' } | { kind: 'album'; key: string } | { kind: 'artist'; name: string } | { kind: 'playlist'; id: string };
 
 export const defaultPrefs: Prefs = {
   themeId: 'silverface', custom: [], glassHeight: 270, sideWidth: 360, eqPresets: [], miniTop: true, visByTheme: true, themeVis: {}, lyricShow: true, lyricOnline: true, lyricShift: {}, autoUpdate: true,
+  game: { level: 1, speed: 1, shift: 0, strum: false, keys: ['a', 's', 'j', 'k', 'l'], best: {} },
   vis: { id: 'spectrum', gain: 1, fall: 0.5, bars: 64, detail: 0.5, milkSecs: 25, milkPreset: '', fps: 0 },
 };
 
@@ -140,7 +143,7 @@ export async function start() {
   });
   const init = await act('init');
   if (init) batch(() => {
-    if (init.prefs) prefs.value = { ...defaultPrefs, ...init.prefs, vis: { ...defaultPrefs.vis, ...init.prefs.vis } };
+    if (init.prefs) prefs.value = { ...defaultPrefs, ...init.prefs, vis: { ...defaultPrefs.vis, ...init.prefs.vis }, game: { ...defaultPrefs.game, ...init.prefs.game } };
     engine.value = init.engine;
   });
   ready.value = true;

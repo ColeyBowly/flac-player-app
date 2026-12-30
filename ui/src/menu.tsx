@@ -1,7 +1,8 @@
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { openAdd } from './add';
-import { act, playlists, say, type Track } from './state';
+import { act, current, playlists, say, type Track } from './state';
+import { openGame } from './game';
 
 export interface Item { label: string; run?: () => void; sub?: Item[] }
 const menu = signal<{ x: number; y: number; items: Item[] } | null>(null);
@@ -30,6 +31,7 @@ export function trackMenu(ts: Track[], extra: Item[] = []): Item[] {
   const ids = ts.map(t => t.id), one = ts.length === 1 ? ts[0] : null;
   return [
     { label: 'Play', run: () => act('playTracks', { ids, start: 0 }) },
+    ...(one ? [{ label: 'Play as a game', run: async () => { await act('playTracks', { ids, start: 0 }); const wait = (n: number) => { if (current.value?.id === one.id) openGame(); else if (n) setTimeout(wait, 50, n - 1); }; wait(40); } }] : []),
     { label: 'Play next', run: () => act('enqueue', { ids, next: true }) },
     { label: 'Add to queue', run: () => act('enqueue', { ids, next: false }) },
     { label: 'Add to playlists…', run: () => openAdd(ts) },

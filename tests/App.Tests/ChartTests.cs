@@ -1,0 +1,51 @@
+using System.Diagnostics;
+using Faceplate.App;
+using Faceplate.Engine;
+using Xunit;
+using Xunit.Abstractions;
+
+public class ChartTests(ITestOutputHelper log)
+{
+    static ChartTests() { if (Environment.GetEnvironmentVariable("FACEPLATE_DATA") is null) Environment.SetEnvironmentVariable("FACEPLATE_DATA", Directory.CreateTempSubdirectory("faceplate-tests").FullName); }
+
+    /// <summary>A plucked note at each time and pitch, with a drum on every beat.</summary>
+    static float[] Play(double seconds, IEnumerable<(double At, double Hz, double Ring)> notes, IEnumerable<double> drums)
+    {
+        var pcm = new float[(int)(seconds * Chart.Rate) * 2]; var r = new Random(1); void Add(int i, double v) { if (i * 2 + 1 < pcm.Length) { pcm[i * 2] += (float)v; pcm[i * 2 + 1] += (float)v; } }
+        foreach (var (at, hz, ring) in notes) { var o = (int)(at * Chart.Rate); for (var i = 0; i < ring * 3 * Chart.Rate; i++) { var t = (double)i / Chart.Rate; var e = Math.Min(1, t / .002) * (t < ring ? 1 : Math.Exp(-(t - ring) * 30)); for (var h = 1; h <= 5; h++) Add(o + i, .12 / h * e * Math.Sin(2 * Math.PI * hz * h * t)); } }
+        foreach (var at in drums) { var o = (int)(at * Chart.Rate); for (var i = 0; i < 6000; i++) { var t = (double)i / Chart.Rate; Add(o + i, .5 * Math.Exp(-t * 40) * Math.Sin(2 * Math.PI * 70 * t) + .15 * Math.Exp(-t * 200) * (r.NextDouble() - .5)); } }
+        return pcm;
+    }
+    static Chart.Note[] Notes(Chart.Map m, int level) => [.. m.Levels[level].Chunk(3).Select(n => new Chart.Note(n[0], (int)n[1], n[2]))];
+
+    [Theory, InlineData(96), InlineData(128), InlineData(171)] public void Finds_the_beat_and_lands_every_note_on_time(double bpm)
+    {
+        var beat = 60 / bpm; double[] scale = [220, 262, 330, 440, 523, 440, 330, 262]; var notes = Enumerable.Range(0, (int)(28 / (beat / 2))).Select(i => (At: 1 + i * beat / 2, Hz: scale[i % 8], Ring: .08)).ToArray();
+        var m = Chart.Make(Play(30, notes, Enumerable.Range(0, (int)(28 / beat)).Select(i => 1 + i * beat))); var tempo = m.Bpm < bpm * .75 ? m.Bpm * 2 : m.Bpm; Assert.InRange(tempo, bpm * .985, bpm * 1.015); // half time is as good for playing
+        var got = Notes(m, 3); var off = notes.Select(n => got.Length == 0 ? 9 : got.Select(g => g.At - n.At).MinBy(Math.Abs)).ToArray(); var mean = off.Where(o => Math.Abs(o) < .05).Average(); log.WriteLine($"{m.Bpm} bpm, {got.Length} of {notes.Length} notes, {mean * 1000:0.0} ms, worst {off.Where(o => Math.Abs(o) < .05).Max(Math.Abs) * 1000:0.0} ms");
+        Assert.True(off.Count(o => Math.Abs(o) < .02) > notes.Length * .95); Assert.InRange(mean, -.006, .006); Assert.InRange(got.Length, notes.Length * .95, notes.Length * 1.05);
+        var beats = m.Beats.Where(b => b is > 2 and < 28).ToArray(); Assert.All(beats, b => { var u = (b - 1) / beat; Assert.InRange(Math.Abs(u - Math.Round(u)) * beat, 0, .02); });
+    }
+    [Fact] public void Follows_the_tune_and_the_level()
+    {
+        double[] scale = [165, 220, 330, 440, 587, 784]; var notes = Enumerable.Range(0, 100).Select(i => (At: 1 + i * .25, Hz: scale[i % 6], Ring: .1)).ToArray(); var m = Chart.Make(Play(28, notes, Enumerable.Range(0, 50).Select(i => 1 + i * .5)));
+        var up = 0; var all = 0; var x = Notes(m, 3); int Lane(int bits) => System.Numerics.BitOperations.TrailingZeroCount(bits); for (var i = 1; i < x.Length; i++) { var k = (int)Math.Round((x[i].At - 1) / .25) % 6; if (k == 0) continue; all++; if (Lane(x[i].Lanes) >= Lane(x[i - 1].Lanes)) up++; }
+        Assert.True(up > all * .85, $"{up} of {all} rising notes rise"); var counts = Enumerable.Range(0, 4).Select(l => Notes(m, l).Length).ToArray(); log.WriteLine(string.Join(" ", counts)); Assert.True(counts[0] < counts[1] && counts[1] <= counts[2] && counts[2] <= counts[3]);
+        for (var l = 0; l < 4; l++) Assert.All(Notes(m, l), n => { Assert.InRange(n.Lanes, 1, (1 << Chart.Lanes[l]) - 1); Assert.InRange(System.Numerics.BitOperations.PopCount((uint)n.Lanes), 1, 2); });
+    }
+    [Fact] public void Long_notes_are_held() { var m = Chart.Make(Play(26, Enumerable.Range(0, 12).Select(i => (1 + i * 2d, i % 2 == 0 ? 330d : 440d, 1.5)), [])); var held = Notes(m, 2).Count(n => n.Held is > 1 and < 1.9); Assert.InRange(held, 9, 13); }
+    [Fact] public void Copes_with_silence_and_scraps() { Assert.All(Chart.Make(new float[Chart.Rate * 20]).Levels, l => Assert.Empty(l)); Assert.All(Chart.Make(new float[500]).Levels, l => Assert.Empty(l)); Assert.ThrowsAny<OperationCanceledException>(() => Chart.Make(new float[Chart.Rate * 20], new CancellationToken(true))); }
+
+    /// <summary>Set FACEPLATE_CHART_SONGS to a text list of songs to print how well each map sits on its music.</summary>
+    [Fact] public void RealSongs()
+    {
+        if (Environment.GetEnvironmentVariable("FACEPLATE_CHART_SONGS") is not { Length: > 0 } list) return; var i = 0;
+        foreach (var p in File.ReadAllLines(list))
+        {
+            var pcm = new AudioFiles().Stereo(p, Chart.Rate, default); var w = Stopwatch.StartNew(); var m = Chart.Make(pcm); var ms = w.ElapsedMilliseconds; var len = pcm.Length / 2d / Chart.Rate; var x = Notes(m, 3); var on = 0; foreach (var n in x) { var j = Array.FindLastIndex(m.Beats, b => b <= n.At + .03); if (j < 0 || j + 1 >= m.Beats.Length) continue; var u = (n.At - m.Beats[j]) / (m.Beats[j + 1] - m.Beats[j]) * 4; if (Math.Abs(u - Math.Round(u)) < .12) on++; }
+            var gaps = m.Beats.Zip(m.Beats.Skip(1), (a, b) => b - a).Order().ToArray(); log.WriteLine($"{Path.GetFileNameWithoutExtension(p)}: {ms} ms, {m.Bpm} bpm (beats {60 / gaps[gaps.Length / 20]:0.0} to {60 / gaps[gaps.Length / 2]:0.0} to {60 / gaps[^(gaps.Length / 20 + 1)]:0.0}), {on * 100 / Math.Max(1, x.Length)}% on the grid by chance 24%");
+            for (var l = 0; l < 4; l++) { var n = Notes(m, l); log.WriteLine($"   {n.Length} notes, {n.Length / len:0.0}/s, lanes {string.Join("/", Enumerable.Range(0, Chart.Lanes[l]).Select(k => n.Count(a => (a.Lanes >> k & 1) == 1)))}, pairs {n.Count(a => (a.Lanes & (a.Lanes - 1)) != 0)}, held {n.Count(a => a.Held > 0)}"); }
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(list)!, $"chart{i++}.json"), System.Text.Json.JsonSerializer.Serialize(m));
+        }
+    }
+}

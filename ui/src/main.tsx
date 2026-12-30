@@ -10,6 +10,7 @@ import { Deck, Glass, nextPreset, nudgeVolume, Seek, stepVisual } from './glass'
 import { Library } from './library';
 import { StreamPane } from './stream';
 import { AddToPlaylists } from './add';
+import { closeGame, game, openGame } from './game';
 import { Side } from './panels';
 
 const win = (cmd: string) => act('window', { cmd });
@@ -38,7 +39,7 @@ function App() {
       if (k === ' ') { if (el.matches('button,input')) { el.blur(); } e.preventDefault(); if (!e.repeat) act('toggle'); }
       else if (!range && (k === 'ArrowRight' || k === 'ArrowLeft')) { e.preventDefault(); act('seek', { sec: Math.max(0, live.position + (k === 'ArrowRight' ? 5 : -5)) }); }
       else if (!range && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); nudgeVolume(k === 'ArrowUp' ? 1 : -1); }
-      else if (k === 'f') win('full'); else if (k === 'm') win('mini'); else if (k === 'v') stepVisual(1); else if (k === 'V') stepVisual(-1); else if (k === 'n') nextPreset(); else if (k === 'l') { const on = !prefs.value.lyricShow; setPrefs({ lyricShow: on }); say(on ? 'Lyrics on the display' : 'Lyrics hidden'); }
+      else if (k === 'f') win('full'); else if (k === 'g') openGame(); else if (k === 'm') win('mini'); else if (k === 'v') stepVisual(1); else if (k === 'V') stepVisual(-1); else if (k === 'n') nextPreset(); else if (k === 'l') { const on = !prefs.value.lyricShow; setPrefs({ lyricShow: on }); say(on ? 'Lyrics on the display' : 'Lyrics hidden'); }
     };
     const files = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
     const over = (e: DragEvent) => { if (files(e)) { e.preventDefault(); setDrag(true); } }, leave = (e: DragEvent) => { if (!e.relatedTarget) setDrag(false); };
@@ -48,13 +49,14 @@ function App() {
     addEventListener('mouseup', mouse); addEventListener('keydown', key); addEventListener('dragover', over); addEventListener('dragleave', leave); addEventListener('drop', drop); addEventListener('contextmenu', ctx);
     return () => { removeEventListener('mouseup', mouse); removeEventListener('keydown', key); removeEventListener('dragover', over); removeEventListener('dragleave', leave); removeEventListener('drop', drop); removeEventListener('contextmenu', ctx); };
   }, []);
+  const big = full.value || !!game.value; useEffect(() => { if (mini.value) closeGame(); }, [mini.value]);
   const t = toast.value, resize = (e: PointerEvent) => { const x = e.clientX, w = prefs.value.sideWidth, el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId); el.onpointermove = m => setPrefs({ sideWidth: Math.max(300, Math.min(560, w + x - m.clientX)) }); el.onpointerup = () => { el.onpointermove = null; }; };
-  return <div class={'app' + (mini.value ? ' mini' : '') + (full.value ? ' fullscreen' : '') + (tab.value !== 'local' && !mini.value && !full.value ? ' web' : '')}>
+  return <div class={'app' + (mini.value ? ' mini' : '') + (full.value || game.value ? ' fullscreen' : '') + (tab.value !== 'local' && !mini.value && !full.value ? ' web' : '')}>
     <div class="finish" aria-hidden="true" />
     {!full.value && <Title />}
     <Glass />
-    {!full.value && <><Seek /><Deck /></>}
-    {!full.value && !mini.value && <div class="lower" style={{ gridTemplateColumns: `minmax(0,1fr) 6px ${prefs.value.sideWidth}px` }}>{tab.value !== 'local' ? <StreamPane key={tab.value} site={tab.value} /> : <Library />}<div class="split" onPointerDown={resize} /><Side /></div>}
+    {!big && <><Seek /><Deck /></>}
+    {!big && !mini.value && <div class="lower" style={{ gridTemplateColumns: `minmax(0,1fr) 6px ${prefs.value.sideWidth}px` }}>{tab.value !== 'local' ? <StreamPane key={tab.value} site={tab.value} /> : <Library />}<div class="split" onPointerDown={resize} /><Side /></div>}
     {!full.value && !maximized.value && ['t','b','l','r','tl','tr','bl','br'].map(d => <div key={d} class={'edge ' + d} onPointerDown={() => act('window', { cmd: 'resize', edge: d })} />)}
     <Menu /><AddToPlaylists />
     {t && <div key={t.n} class={'toast' + (t.bad ? ' bad' : '')} role={t.bad ? 'alert' : 'status'}>{t.text}</div>}

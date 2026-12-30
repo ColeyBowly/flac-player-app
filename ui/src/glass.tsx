@@ -8,6 +8,7 @@ import { visuals } from './vis';
 import type { Vis } from './vis/types';
 import { Crest } from './crest';
 import { Words } from './lyrics';
+import { Game, game, openGame } from './game';
 
 export const audio = new Audio();
 export let nextPreset = () => {};
@@ -67,8 +68,8 @@ export function Glass() {
   useEffect(wake, [isFull]);
   const drag = (e: PointerEvent) => { const y = e.clientY, h = prefs.value.glassHeight, el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId);
     el.onpointermove = m => setPrefs({ glassHeight: Math.round(Math.max(150, Math.min(innerHeight - 330, h + m.clientY - y))) }); el.onpointerup = () => { el.onpointermove = null; }; };
-  return <div class="bezel"><Crest audio={audio} /><section class={'glass' + (isFull ? ' full' : '') + (idle && isFull ? ' idle' : '')} style={isFull || mini.value ? undefined : { height: (tab.value !== 'local' ? 132 : prefs.value.glassHeight) + 'px' }} onPointerMove={isFull ? wake : undefined}>
-    <div class="readout">
+  return <div class="bezel"><Crest audio={audio} /><section class={'glass' + (isFull ? ' full' : '') + (game.value ? ' full play' : '') + (idle && isFull ? ' idle' : '')} style={isFull || mini.value || game.value ? undefined : { height: (tab.value !== 'local' ? 132 : prefs.value.glassHeight) + 'px' }} onPointerMove={isFull ? wake : undefined}>
+    {!game.value && <div class="readout">
       {!mini.value && artUrl(t) && <img class="art" src={artUrl(t, 'l')} alt="" />}
       <div class="lines">
         <Clock />
@@ -77,9 +78,9 @@ export function Glass() {
         {!mini.value && t && <div class="album">{t.album}{t.year ? ` (${t.year})` : ''}</div>}
         {!mini.value && <Signal />}
       </div>
-    </div>
-    <Stage /><Words />
-    {!isFull && !mini.value && tab.value === 'local' && <div class="grip" onPointerDown={drag} title="Drag to resize the display" />}
+    </div>}
+    <Stage />{game.value ? <Game key={game.value.id} audio={audio} /> : <Words />}
+    {!isFull && !mini.value && !game.value && tab.value === 'local' && <div class="grip" onPointerDown={drag} title="Drag to resize the display" />}
   </section></div>;
 }
 
@@ -136,6 +137,7 @@ function Bar({ p, v }: { p: boolean; v: number }) {
       <span class="db">{v <= -100 ? 'Muted' : v === 0 ? 'Full' : `${v.toFixed(1)} dB`}</span>
     </div>
     {!mini.value && <button class="key direct" aria-pressed={direct} title={direct ? 'Direct is on: best quality, but other apps are silent while music plays. Click to share the device.' : 'Other apps can play too. Click for Direct: best quality, but other apps go silent while music plays.'} onClick={() => { setEngine({ mode: direct ? 'Shared' : 'Exclusive' }); say(direct ? 'Sharing sound with other apps' : 'Direct is on. Other apps are silent on this device while music plays.'); }}>Direct</button>}
+    {!mini.value && <button class="key direct" title="Play this song as a rhythm game (G)" onClick={openGame}>Game</button>}
     {!mini.value && <nav class="tabs" aria-label="Side panel">
       {([['queue', queue.value.length ? `Queue ${queue.value.length}` : 'Queue'], ['lyrics', 'Lyrics'], ['eq', 'Equalizer'], ['visual', 'Visuals'], ['theme', 'Theme'], ['settings', 'Output']] as const).map(([id, n]) =>
         <button key={id} aria-pressed={side.value === id} onClick={() => (side.value = id)}>{n}{id === 'eq' && engine.value.eqEnabled && <b title="On" />}</button>)}
