@@ -35,6 +35,7 @@ Name: desktopicon; Description: "Put an icon on the desktop"
 ; Pages carry a new name in every build, and old ones would pile up. The script belongs to an earlier way of installing.
 Type: filesandordirs; Name: "{app}\ui"
 Type: files; Name: "{app}\install.ps1"
+Type: files; Name: "{app}\models\*.onnx"
 
 [Files]
 Source: "publish\Faceplate\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: recursesubdirs ignoreversion

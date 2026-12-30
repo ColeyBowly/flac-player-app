@@ -13,8 +13,9 @@ namespace Faceplate.App;
 sealed class Voice(string models, IAudioFiles files) : IDisposable
 {
     public const int Size = 4096, Hop = 1024, Rate = 44100, Block = 512, Bins = 1024;
-    InferenceSession? _voice, _rest; readonly Lock _gate = new();
-    public bool Ready => File.Exists(Path.Combine(models, "vocals.fp16.onnx")) && File.Exists(Path.Combine(models, "accompaniment.fp16.onnx"));
+    InferenceSession? _voice; readonly Lock _gate = new();
+    string Net => Path.Combine(models, "stems", "vocals.fp16.onnx");
+    public bool Ready => File.Exists(Net);
     static string Cached(Track t) => Path.Combine(Store.CacheDir("voices"), Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{t.Path}|{t.Size}|{t.Modified}")))[..24] + ".bin");
     public static byte[]? Known(Track t) => File.Exists(Cached(t)) ? File.ReadAllBytes(Cached(t)) : null;
 
@@ -43,7 +44,7 @@ sealed class Voice(string models, IAudioFiles files) : IDisposable
     static readonly float[] Window = [.. Enumerable.Range(0, Size).Select(i => .5f - .5f * MathF.Cos(2 * MathF.PI * i / Size))];
     byte[] Stretch(float[] pcm, int first, int count)
     {
-        _voice ??= Load(Path.Combine(models, "vocals.fp16.onnx")); _rest ??= Load(Path.Combine(models, "accompaniment.fp16.onnx"));
+        _voice ??= Load(Net);
         // Both channels go through one transform, as the real and imaginary halves.
         var x = new float[2 * Block * Bins]; var z = new Complex[Size];
         for (var f = 0; f < count; f++)
@@ -52,14 +53,14 @@ sealed class Voice(string models, IAudioFiles files) : IDisposable
             for (var k = 0; k < Bins; k++) { var a = z[k]; var b = Complex.Conjugate(z[(Size - k) % Size]); x[f * Bins + k] = (float)((a + b) / 2).Magnitude; x[(Block + f) * Bins + k] = (float)((a - b) / 2).Magnitude; }
         }
         using var input = OrtValue.CreateTensorValueFromMemory(x, [2, 1, Block, Bins]); using var opt = new RunOptions();
-        using var v = _voice.Run(opt, ["x"], [input], ["y"]); using var r = _rest.Run(opt, ["x"], [input], ["y"]); var vs = v[0].GetTensorDataAsSpan<float>(); var rs = r[0].GetTensorDataAsSpan<float>();
+        using var v = _voice.Run(opt, ["x"], [input], ["y"]); var vs = v[0].GetTensorDataAsSpan<float>();
         var got = new byte[count * 2]; int Bin(double hz) => (int)Math.Round(hz * Size / Rate); int lo = Bin(180), top = Bin(5000), open0 = Bin(550), open1 = Bin(1300), shut1 = Bin(500);
         for (var f = 0; f < count; f++)
         {
             double sum = 1e-12, open = 0, shut = 1e-9;
             for (var c = 0; c < 2; c++) for (var k = lo; k < top; k++)
             {
-                var i = (c * Block + f) * Bins + k; double a = vs[i], b = rs[i], m = a * a / (a * a + b * b + 1e-10) * x[i]; m *= m; sum += m;
+                var i = (c * Block + f) * Bins + k; double a = vs[i], b = Math.Max(0, x[i] - a), m = a * a / (a * a + b * b + 1e-10) * x[i]; m *= m; sum += m;
                 if (k >= open0 && k < open1) open += m; else if (k < shut1) shut += m;
             }
             // Level: half a decibel a step, silence at 0. Openness: "ah" carries its strength higher up than "ee" and "oo".
@@ -67,10 +68,12 @@ sealed class Voice(string models, IAudioFiles files) : IDisposable
         }
         return got;
     }
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Complex[]> Turns = new();
     internal static void Fft(Complex[] z)
     {
-        var n = z.Length; for (int i = 1, j = 0; i < n; i++) { var b = n >> 1; for (; (j & b) != 0; b >>= 1) j ^= b; j ^= b; if (i < j) (z[i], z[j]) = (z[j], z[i]); }
-        for (var len = 2; len <= n; len <<= 1) { var h = len >> 1; for (var k = 0; k < h; k++) { var w = Complex.FromPolarCoordinates(1, -2 * Math.PI * k / len); for (var i = k; i < n; i += len) { var v = z[i + h] * w; z[i + h] = z[i] - v; z[i] += v; } } }
+        var n = z.Length; var turn = Turns.GetOrAdd(n, n => [.. Enumerable.Range(0, n / 2).Select(k => Complex.FromPolarCoordinates(1, -2 * Math.PI * k / n))]);
+        for (int i = 1, j = 0; i < n; i++) { var b = n >> 1; for (; (j & b) != 0; b >>= 1) j ^= b; j ^= b; if (i < j) (z[i], z[j]) = (z[j], z[i]); }
+        for (var len = 2; len <= n; len <<= 1) { int h = len >> 1, step = n / len; for (var i = 0; i < n; i += len) for (var k = 0; k < h; k++) { ref var a = ref z[i + k]; ref var b = ref z[i + k + h]; var w = turn[k * step]; var v = new Complex(b.Real * w.Real - b.Imaginary * w.Imaginary, b.Real * w.Imaginary + b.Imaginary * w.Real); b = a - v; a += v; } }
     }
-    public void Dispose() { if (_gate.TryEnter(2000)) try { _voice?.Dispose(); _rest?.Dispose(); } finally { _gate.Exit(); } }
+    public void Dispose() { if (_gate.TryEnter(2000)) try { _voice?.Dispose(); } finally { _gate.Exit(); } }
 }

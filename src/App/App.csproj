@@ -18,7 +18,7 @@
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
     <ProjectReference Include="$(EngineProject)" />
     <InternalsVisibleTo Include="App.Tests" />
-    <Content Include="..\..\models\*.onnx" LinkBase="models" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\models\**\*.onnx" LinkBase="models" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\ui\dist\**" LinkBase="ui" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The WebView2 package also ships a WPF control, which this WinForms app does not use. -->
