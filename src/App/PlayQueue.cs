@@ -10,6 +10,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
 {
     sealed record Entry(int Q, int Id, double Order);
     readonly List<Entry> _items = [];
+    bool _practice;
     int _nextQ = 1, _failures; int? _current; double _resumeAt; string? _preloaded;
     public bool Shuffle { get; private set; }
     public Repeat Repeat { get; private set; }
@@ -66,18 +67,18 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     public void Start(int q, double at = 0)
     {
         if (_items.FirstOrDefault(e => e.Q == q) is not { } e || find(e.Id) is not { } t) return;
-        _current = q; _resumeAt = 0; _preloaded = null;
+        _practice = false; _current = q; _resumeAt = 0; _preloaded = null;
         Starting?.Invoke(); engine.Play(Source(e, t), at); Touch();
     }
     /// <summary>Plays something that is not a song in the queue, and leaves the queue as it is.</summary>
-    public void PlayAside(string path) { Starting?.Invoke(); _preloaded = null; engine.Play(new("aside", path)); }
+    public void PlayAside(string path) { _practice = false; Starting?.Invoke(); _preloaded = null; engine.Play(new("aside", path)); }
     public void Practice(Track t, PracticeLoop loop)
     {
         Starting?.Invoke();
-        _preloaded = null;
+        _practice = true; _preloaded = null;
         engine.Play(new("practice", t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak) { Practice = loop });
     }
-    public void EndPractice() { if (engine.Status.TrackId == "practice") Stop(); }
+    public void EndPractice() { if (_practice) Stop(); }
     static TrackSource Source(Entry e, Track t) => new(e.Q.ToString(), t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak);
 
     int? Following(bool manual)
@@ -106,7 +107,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
             default: if (_items.Count > 0) Start(_current ?? _items[0].Q, _resumeAt); break;
         }
     }
-    public void Stop() { _resumeAt = 0; engine.Stop(); _preloaded = null; Changed?.Invoke(); }
+    public void Stop() { _practice = false; _resumeAt = 0; engine.Stop(); _preloaded = null; Changed?.Invoke(); }
     public void Next() { if (Following(true) is { } q) Start(q); }
     public void Prev()
     {
