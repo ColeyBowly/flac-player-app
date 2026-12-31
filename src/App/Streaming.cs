@@ -29,15 +29,18 @@ sealed class Streaming : IDisposable
           const no = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')); if (window.MediaDevices) MediaDevices.prototype.getUserMedia = no;
           Navigator.prototype.webkitGetUserMedia = (_, __, f) => f?.(new DOMException('Permission denied', 'NotAllowedError')); delete window.webkitSpeechRecognition; delete window.SpeechRecognition;
           if (window.__faceplate || top !== window) return; const s = navigator.mediaSession, keys = {}; let pos = null, was = false, seen = 0, sink = '', moved = []; const players = new Set(), mixers = new Set(), mixed = new WeakSet(), asleep = new WeakSet(), play = HTMLMediaElement.prototype.play;
-          // Plays through the output Faceplate chose, so it can be picked up there.
-          HTMLMediaElement.prototype.play = function () { const own = !mixed.has(this), wait = () => new Promise(r => { moved.push(r); setTimeout(r, 1500); }); if (own) players.add(this);
-            return (own ? this.sinkId === sink : open().every(c => c.sinkId === sink)) ? play.call(this) : (own ? this.setSinkId(sink).catch(wait) : wait()).then(() => play.call(this)); };
+          // Plays through the output Faceplate chose, so it can be picked up there. Never waits long: a page's player must not hang on this.
+          const soon = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]), mute = p => !!p.srcObject && !p.srcObject.getAudioTracks?.().length; // drawings that only look like a player
+          HTMLMediaElement.prototype.play = function () { if (mute(this)) return play.call(this); const own = !mixed.has(this), wait = () => new Promise(r => { moved.push(r); setTimeout(r, 1500); }); if (own) players.add(this);
+            return (own ? this.sinkId === sink : !open().some(left)) ? play.call(this) : (own ? soon(this.setSinkId(sink).catch(wait), 2000) : wait()).then(() => play.call(this)); };
           // A page can play through a mixer of its own, as Spotify does for its equalizer. Then the mixer's output counts and the player's does not.
           const Mixer = window.AudioContext, feed = Mixer.prototype.createMediaElementSource, Source = window.MediaElementAudioSourceNode, mix = e => { mixed.add(e); players.delete(e); };
           window.AudioContext = class AudioContext extends Mixer { constructor(o) { super(o); mixers.add(this); }
             suspend() { asleep.add(this); return super.suspend(); } resume() { asleep.delete(this); return super.resume(); } };
           // Changing a mixer's output can leave it paused.
-          const move = async p => { if (p.sinkId === sink) return; await p.setSinkId(sink); if (mixers.has(p) && !asleep.has(p)) await Promise.race([p.resume().catch(() => {}), new Promise(r => setTimeout(r, 1000))]); };
+          const move = async p => { if (p.sinkId === sink) return; tries.set(p, (tries.get(p) ?? 0) + 1); await p.setSinkId(sink); if (mixers.has(p) && !asleep.has(p)) await p.resume(); };
+          const tries = new WeakMap(), left = p => !!sink && p.sinkId !== sink && (tries.get(p) ?? 0) < 3;
+          const all = () => [...players].filter(p => !mute(p) || !players.delete(p)).concat(open()), sounds = p => p.tagName ? !p.paused && !p.muted && p.volume > 0 && !p.error : p.state === 'running';
           Mixer.prototype.createMediaElementSource = function (e) { const n = feed.call(this, e); mix(e); return n; };
           window.MediaElementAudioSourceNode = class MediaElementAudioSourceNode extends Source { constructor(c, o) { super(c, o); mix(o.mediaElement); } };
           const open = () => [...mixers].filter(c => c.state !== 'closed' || !mixers.delete(c));
@@ -46,8 +49,11 @@ sealed class Streaming : IDisposable
           s.setPositionState = p => { pos = p && p.duration ? { ...p, at: performance.now() } : null; return state(p); };
           window.__faceplate = {
             async route(name) { try { const id = name ? (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.label.startsWith(name))?.deviceId : ''; if (id == null) return false;
-              sink = id; for (const p of [...players, ...open()]) await move(p); moved.splice(0).forEach(f => f()); return true; } catch { return false; } },
-            parked() { return !!sink && [...players, ...open()].every(p => p.sinkId === sink); } };
+              if (sink !== id) all().forEach(p => tries.delete(p)); sink = id; await Promise.all(all().map(p => soon(move(p).catch(() => {}), 1200))); moved.splice(0).forEach(f => f()); return !id || this.parked(); } catch { return false; } },
+            // Everything that can be heard goes where it should.
+            left() { return all().some(left); },
+            parked() { const a = all(); return !!sink && a.every(p => p.sinkId === sink || !sounds(p)); },
+            look() { return all().map(p => `${p.tagName ?? 'mixer'} ${p.state ?? (p.error ? 'error' : p.paused ? 'paused' : p.muted ? 'muted' : 'playing')} ${p.sinkId === sink ? 'there' : 'not there'}`).join(', '); } };
           //BODY
         })();
         """;
@@ -116,7 +122,7 @@ sealed class Streaming : IDisposable
     async Task Poll()
     {
         StreamNow? web = null, app = null;
-        if (_park is { } park && _web?.CoreWebView2 is { } w) { _webParked = await w.ExecuteScriptAsync("window.__faceplate?.parked() ?? false") == "true"; if (!_webParked) _webParked = await Route(park.Name); }
+        if (_park is { } park && _web?.CoreWebView2 is { } w) { var at = await w.ExecuteScriptAsync("window.__faceplate ? +__faceplate.parked() + 2 * __faceplate.left() : 0"); _webParked = at == "1" || await Route(park.Name); } // 1 is all there, with nothing left to try
         if (_web?.CoreWebView2 is { } v) { var json = await v.ExecuteScriptAsync("window.__faceplate?.now() ?? null"); if (json is not (null or "null" or "")) web = JsonSerializer.Deserialize<StreamNow>(json, Store.Json); }
         if (web is not { Playing: true } && await App() is { } s)
         {
@@ -145,7 +151,7 @@ sealed class Streaming : IDisposable
     // ---- Playing on through Direct ----
     /// <summary>The unused output that the service plays into when Faceplate passes its sound on.</summary>
     public sealed record Park(string Id, string Name, int Rate);
-    Park? _park; bool _webParked, _appParked, _asking;
+    Park? _park; bool _webParked, _appParked; readonly SemaphoreSlim _routing = new(1, 1);
     /// <summary>Null leaves it on the normal output.</summary>
     public async Task ParkOn(Park? park)
     {
@@ -153,19 +159,22 @@ sealed class Streaming : IDisposable
     }
     /// <summary>What is playing now is going to the parking output, so it is ours to play.</summary>
     public bool Parked => _park != null && Now is { } n && (n.From == "web" ? _webParked : _appParked);
+    /// <summary>What the page plays through, for the log when something goes wrong.</summary>
+    public async Task<string> Look() => _web?.CoreWebView2 is { } v ? await v.ExecuteScriptAsync("window.__faceplate?.look() ?? null") : "closed";
     async Task<bool> Route(string name)
     {
-        if (_web?.CoreWebView2 is not { } v || _asking) return false;
-        _asking = true;
+        // One at a time and none left out: the call that brings the sound back must never be lost. One that is out of date by its turn does nothing.
+        await _routing.WaitAsync();
         try
         {
+            if (_web?.CoreWebView2 is not { } v || name != (_park?.Name ?? "")) return false;
             // Browsers let a page name an output, and keep a mixer running on it, only while the page may use the microphone. So that is allowed for as long
             // as the sound goes elsewhere. The hook above keeps every page from opening the microphone.
             await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, _site.Home, name != "" ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny);
             var r = await v.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression = $"window.__faceplate?.route({JsonSerializer.Serialize(name)}) ?? false", awaitPromise = true, returnByValue = true }));
             return r.Contains("\"value\":true");
         }
-        finally { _asking = false; }
+        finally { _routing.Release(); }
     }
     /// <summary>Whether the app has sound open on the parking output.</summary>
     static bool AppIsOn(string device, string[] processes)

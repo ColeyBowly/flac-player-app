@@ -8,7 +8,7 @@ namespace Faceplate.App;
 // before the cable's own driver touches it, and plays it through a second engine with the same output, volume and equalizer as files.
 sealed partial class MainForm
 {
-    PlayerEngine? _direct; ProcessAudio? _passing; Streaming.Park? _park; long _quietSince, _startedAt, _parkAt; bool _givenUp;
+    PlayerEngine? _direct; ProcessAudio? _passing; Streaming.Park? _park; long _quietSince, _startedAt, _parkAt, _lostSince; bool _givenUp;
 
     /// <summary>Finds the cable, unless it is itself what the user listens to.</summary>
     static Streaming.Park? FindPark(string? output)
@@ -37,6 +37,8 @@ sealed partial class MainForm
             var ready = _park != null && _streamActive && _stream.Parked ? _stream.Audio : null; var playing = ready != null && _stream.Now is { Playing: true };
             if (playing) _quietSince = 0; else if (_quietSince == 0) _quietSince = Environment.TickCount64;
             if (_passing != null && (ready != _passing || !playing && Environment.TickCount64 - _quietSince > 1500)) StopPassing(); // a moment's grace, so changing songs does not reopen the device
+            // Its sound may have been sent away without us getting hold of all of it. Then nobody would hear it, so bring it back.
+            if (_park == null || !_streamActive || ready != null || _stream.Now is not { Playing: true, From: "web" }) _lostSince = 0; else if (_lostSince == 0) _lostSince = Environment.TickCount64; else if (Environment.TickCount64 - _lostSince > 5000) { _lostSince = 0; GiveUp($"{_stream.Name} could not go through Direct."); }
             if (_passing == null && playing)
             {
                 if (_direct == null)
@@ -54,7 +56,8 @@ sealed partial class MainForm
     // Never leave a service playing where nobody can hear it.
     void GiveUp(string why)
     {
-        Store.Log($"Direct: {why} ({_stream.Now?.From})"); _givenUp = true; StopPassing(); _park = null; foreach (var x in _streams) _ = x.ParkOn(null); PushStream();
+        var s = _stream; var from = s.Now?.From; _ = Note(); async Task Note() { try { Store.Log($"Direct: {why} ({from}; {await s.Look()})"); } catch (Exception e) { Store.Log($"Direct: {why} ({from}; {e.Message})"); } }
+        _givenUp = true; StopPassing(); _park = null; foreach (var x in _streams) _ = x.ParkOn(null); PushStream();
         Toast(_stream.Now?.From == "app" ? $"{why} Set the {_stream.Name} app's output back to your speakers." : $"{why} {_stream.Name} is back on the normal Windows output.", true);
     }
     void RetryPassing() { _givenUp = false; _parkAt = 0; PassOn(); }
