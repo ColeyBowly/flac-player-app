@@ -108,15 +108,15 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_engine, "manifest.json"), stop)); var name = $"autochart.fretformer.v3-{part}-onnx"; var maker = manifest.RootElement.GetProperty("generators").EnumerateArray().First(g => g.GetProperty("id").GetString() == name);
             // Easy guitar comes out busier than the official charts unless about one note a second is asked for.
             // Left alone, busy guitar parts stay on one fret for longer than people write them.
-            var knobs = new Dictionary<string, int>(); if (part == "guitar" && level >= 2) knobs["movement"] = 4;
-            var lead = part == "guitar" && level >= 2; var share = lead ? .88 : 1;
-            async Task<string> Make(string o, double temperature, object? inpaint, Action<double> progress)
+            var knobs = new Dictionary<string, int>(); if (part == "guitar" && level != 1) knobs["movement"] = level == 0 ? 2 : 4;
+            var lead = part == "guitar" && level >= 2; var pair = part == "guitar" && level == 1; var share = lead ? .88 : pair ? .7 : 1;
+            async Task<string> Make(string o, double temperature, object? inpaint, Action<double> progress, bool expert = false)
             {
-                Directory.CreateDirectory(o); var ask = new { difficulty = Levels[level], temperature, topP = .98, seed = 7, seedMode = "fixed", knobs, nps = level == 0 && part == "guitar" ? 1 : (int?)null, guidanceScale = 2, timingRaw = true };
+                Directory.CreateDirectory(o); var ask = new { difficulty = Levels[expert ? 3 : level], temperature, topP = .98, seed = 7, seedMode = "fixed", knobs = expert ? new() { ["movement"] = 4 } : knobs, nps = level == 0 && part == "guitar" ? 1 : (int?)null, guidanceScale = 2, timingRaw = true };
                 var job = Path.Combine(o, "job.json"); await File.WriteAllTextAsync(job, JsonSerializer.Serialize(new
                 {
                     schemaVersion = 1, jobId = "faceplate", generatorId = name, generatorLabel = maker.GetProperty("label").GetString(), generator = maker, engineVersion = manifest.RootElement.GetProperty("engineVersion").GetString(), audioPath = song, audioSha256 = key, originalAudioSha256 = key,
-                    sourceTransform = new { kind = "original", leadInSilenceSeconds = 0, leadInSilenceMs = 0, key = "lead-in:0", label = "" }, outputDir = o, cacheDir = cache, demucsWorkspace = split, timingWorkspace = beats, title = "Song", metadata = new { title = "Song", artist = "" }, difficulty = Levels[level],
+                    sourceTransform = new { kind = "original", leadInSilenceSeconds = 0, leadInSilenceMs = 0, key = "lead-in:0", label = "" }, outputDir = o, cacheDir = cache, demucsWorkspace = split, timingWorkspace = beats, title = "Song", metadata = new { title = "Song", artist = "" }, difficulty = Levels[expert ? 3 : level],
                     generation = new { generatorId = name, controls = ask, resolved = ask }, hardwareMode = "auto", engine = new { platform = "win32", runtime = maker.GetProperty("runtime"), modelsFolder = Path.Combine(folder, "models"), modelRoots = new[] { Path.Combine(folder, "models") } }, inpaint, createdAt = 0,
                 }), stop);
                 var go = new ProcessStartInfo(Path.Combine(folder, "node.exe"), [Path.Combine(_engine, "bin", "autochart-engine.cjs"), "generate", "--job", job]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder };
@@ -129,7 +129,9 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
                 return await File.ReadAllTextAsync(file, stop);
             }
             var text = await Make(o, .95, null, v => progress(v * share)); if (Ear.MendBeats(beats)) text = await Make(Path.Combine(o, "again"), .95, null, v => progress(v * share)); // rare, and then right for every part and level
-            var ear = part == "guitar" ? await Task.Run(() => Ear.Load(split), stop) : null; var runs = lead ? Runs(text, level) : []; if (runs.Length == 0) return Read(text, part, level, ear: ear);
+            var ear = part == "guitar" ? await Task.Run(() => Ear.Load(split), stop) : null; var runs = lead ? Runs(text, level) : []; 
+            if (pair) try { return Read(text, part, level, ear: ear, expert: await Make(Path.Combine(o, "expert"), .95, null, v => progress(share + (1 - share) * Math.Max(0, v - .5) * 2), true)); } catch (InvalidOperationException e) { Store.Log($"Chords: {e.Message}"); }
+            if (runs.Length == 0) return Read(text, part, level, ear: ear);
             // Solos are drawn again on their own, this time without chance, and then both drafts and the melody are weighed against each other. The song can be played without that.
             string? again = null; var tunes = new Solos.Heard?[runs.Length];
             try
@@ -158,7 +160,7 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
     // ---- reading what it wrote ----
     [GeneratedRegex(@"\[(\w+)\]\s*\{([^}]*)\}")] private static partial Regex Section();
     /// <summary>Turns a .chart file, which counts in ticks of a beat, into seconds and the game's lanes.</summary>
-    public static Chart.Map Read(string text, string part, int level, string? again = null, Solos.Heard?[]? heard = null, Ear? ear = null)
+    public static Chart.Map Read(string text, string part, int level, string? again = null, Solos.Heard?[]? heard = null, Ear? ear = null, string? expert = null)
     {
         var sections = Section().Matches(text).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value); IEnumerable<(int At, string[] What)> Lines(string name) => NoteMaker.Lines(sections, name);
         var (res, Sec) = Clock(sections);
@@ -171,8 +173,12 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             for (var i = 0; i < runs.Length; i++) Solos.Shape(made, second, runs[i].From, runs[i].To, res, Sec, level == 3 ? .056 : .085, heard is { } all && i < all.Length ? all[i] : null);
         }
         ear?.Fill(made, res, Sec, level);
-        var at = Thin([.. made.Where(n => n.Value.Bits != 0)], n => Sec(n.Key), n => n.Key % (4 * res) == 0 ? 0 : n.Key % (2 * res) == 0 ? 1 : n.Key % res == 0 ? 2 : n.Key % (res / 2) == 0 ? 3 : 4, level switch { 0 => .5, 1 => .25, _ => 0 }); var o = new List<double>(at.Length * 3); int top = Chart.Lanes[level], was = 0, wasAt = -99999; var frets = drums ? [] : Frets(at, n => n.Key / (2 * res), n => n.Value.Bits, top);
+        var at = Thin([.. made.Where(n => n.Value.Bits != 0)], n => Sec(n.Key), n => n.Key % (4 * res) == 0 ? 0 : n.Key % (2 * res) == 0 ? 1 : n.Key % res == 0 ? 2 : n.Key % (res / 2) == 0 ? 3 : 4, (part, level) switch { ("guitar", 0) => .4, ("guitar", 2) => .15, ("drums", 0) => .3, ("drums", 2) => .13, (_, 0) => .5, (_, 1) => .25, _ => 0 });
+        if (part == "guitar") at = Calm(at, n => Sec(n.Key), n => n.Key, n => n.Value.Bits); var o = new List<double>(at.Length * 3); int top = Chart.Lanes[level], was = 0, wasAt = -99999; var frets = drums ? [] : Frets(at, n => n.Key / (2 * res), n => n.Value.Bits, top);
         if (level > 0) ear?.Follow([.. at.Select(n => Sec(n.Key))], frets, top, t => runs.Any(r => t >= r.Start && t < r.End));
+        if (level == 1 && part == "guitar" && expert != null) { var full = Marks(NoteMaker.Lines(Section().Matches(expert).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value), Track(part, 3)), false); Pair([.. at.Select(n => n.Key)], frets, top, [.. full.Select(n => (n.Key, n.Value.Bits & 31))], res / 12); }
+        // On the easier levels people only hold notes that really ring, and leave more time to reach the next one.
+        var (least, rest) = part != "guitar" ? (.2, .06) : level switch { 0 => (.7, .25), 1 => (.4, .15), 2 => (.2, .1), _ => (.2, .06) };
         for (var i = 0; i < at.Length; i++)
         {
             var (t, (bits, marks, ticks)) = (at[i].Key, at[i].Value); int lanes; double held = 0;
@@ -182,7 +188,7 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
                 lanes = frets[i];
                 // Quick single notes that change fret can be hammered on. The chart can turn that around for a note, or mark it as a tap.
                 var quick = t - wasAt <= res * 65 / 192 && BitOperations.PopCount((uint)lanes) == 1 && (lanes & was) == 0; if ((marks & 8) != 0) quick = !quick; if ((marks & 16) != 0) quick = true;
-                held = Sec(t + ticks) - Sec(t); if (i + 1 < at.Length) held = Math.Min(held, Sec(at[i + 1].Key) - Sec(t) - .06); if (held < .2) held = 0; was = lanes; wasAt = t; if (quick && i > 0) lanes |= Chart.Slur;
+                held = Sec(t + ticks) - Sec(t); if (i + 1 < at.Length) held = Math.Min(held, Sec(at[i + 1].Key) - Sec(t) - rest); if (held < least) held = 0; was = lanes; wasAt = t; if (quick && i > 0) lanes |= Chart.Slur;
             }
             o.AddRange([Math.Round(Sec(t), 3), lanes, Math.Round(held, 2)]);
         }
@@ -237,11 +243,43 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
         return o;
     }
 
+    /// <summary>
+    /// The networks write far fewer chords on Medium than people do, and not always in the right places. On Expert they know them well, so Medium has its
+    /// chords where Expert has them: a single note gets a second one next to it, and a chord nobody plays there becomes its lowest note.
+    /// </summary>
+    internal static void Pair(int[] at, int[] frets, int top, (int At, int Lanes)[] expert, int near)
+    {
+        for (int i = 0, e = 0; i < at.Length && expert.Length > 0; i++)
+        {
+            while (e + 1 < expert.Length && Math.Abs(expert[e + 1].At - at[i]) <= Math.Abs(expert[e].At - at[i])) e++;
+            if (Math.Abs(expert[e].At - at[i]) > near || frets[i] == 0) continue; var full = (uint)expert[e].Lanes; var chord = BitOperations.PopCount(full) > 1; var mine = BitOperations.PopCount((uint)frets[i]) > 1;
+            if (chord && !mine) { var low = Math.Min(BitOperations.Log2((uint)frets[i]), top - 2); var wide = Math.Clamp(BitOperations.Log2(full) - BitOperations.TrailingZeroCount(full), 1, Math.Min(2, top - 1 - low)); frets[i] = 1 << low | 1 << low + wide; }
+            else if (mine && !chord) frets[i] &= -frets[i];
+        }
+    }
+
     /// <summary>Spreads the notes of the easier levels out to what official charts allow, letting the strong beats keep theirs.</summary>
     static T[] Thin<T>(T[] notes, Func<T, double> at, Func<T, int> rank, double gap)
     {
         if (gap <= 0) return notes; var t = notes.Select(at).ToArray(); var keep = new bool[notes.Length];
         foreach (var i in Enumerable.Range(0, notes.Length).OrderBy(i => rank(notes[i]))) { var free = true; for (var k = i - 1; free && k >= 0 && t[k] > t[i] - gap + .01; k--) free = !keep[k]; for (var k = i + 1; free && k < t.Length && t[k] < t[i] + gap - .01; k++) free = !keep[k]; keep[i] = free; }
+        return [.. notes.Where((_, i) => keep[i])];
+    }
+
+    /// <summary>
+    /// The networks sometimes write a long blur of one note faster than anyone charts it: 17 a second for a minute. People write such a passage at half the
+    /// speed, so every other note goes. Short bursts stay as they are.
+    /// </summary>
+    internal static T[] Calm<T>(T[] notes, Func<T, double> at, Func<T, int> tick, Func<T, int> shape)
+    {
+        var keep = Enumerable.Repeat(true, notes.Length).ToArray();
+        for (int a = 0, b; a < notes.Length; a = b)
+        {
+            for (b = a + 1; b < notes.Length && shape(notes[b]) == shape(notes[a]) && at(notes[b]) - at(notes[b - 1]) < .1; b++) ;
+            var n = b - a; if (n < 8) continue; var rate = (n - 1) / (at(notes[b - 1]) - at(notes[a])); if (!(rate >= 15 || n >= 20 && rate > 12.5)) continue;
+            var steps = Enumerable.Range(a + 1, n - 1).Select(i => tick(notes[i]) - tick(notes[i - 1])).Order().ToArray(); var step = Math.Max(1, steps[steps.Length / 2]);
+            for (var i = a; i < b; i++) keep[i] = (int)Math.Round((double)tick(notes[i]) / step) % 2 == 0;
+        }
         return [.. notes.Where((_, i) => keep[i])];
     }
 
