@@ -3,14 +3,16 @@ import gems from './scenes/gems.webp';
 import { css } from './vis/types';
 import { mix, type Palette, type RGB } from './theme';
 
-/** bars: which beats start a bar, if known. stars: runs of power notes as start, end pairs in seconds. made: written by the networks, for one level. */
-export interface Chart { bpm: number; beats: number[]; bar: number; levels: (number[] | null)[]; bars?: number[] | null; stars?: number[] | null; made?: boolean }
+/** bars: which beats start a bar, if known. stars: runs of power notes as start, end pairs in seconds. solos: guitar solos, the same way. made: written by the networks, for one level. */
+export interface Chart { bpm: number; beats: number[]; bar: number; levels: (number[] | null)[]; bars?: number[] | null; stars?: number[] | null; solos?: number[] | null; made?: boolean }
 /** slur: can be hammered on or pulled off. phrase: which run of power notes it belongs to, or -1. */
 export interface Note { at: number; lanes: number; held: number; slur: boolean; phrase: number; got: number; end: number; gone: boolean; last: number }
 export const LEVELS = ['Easy', 'Medium', 'Hard', 'Expert'], LANES = [3, 4, 5, 5], WINDOW = .1, SHARP = .042;
 export const COLORS: RGB[] = [[40, 205, 90], [238, 54, 58], [250, 205, 40], [48, 128, 250], [250, 135, 30]];
 const bits = (n: number) => { let c = 0; for (; n; n &= n - 1) c++; return c; };
 
+/** A guitar solo in a round. got and lost count its notes so far, and bonus is what it paid once it was over. */
+export interface Solo { from: number; to: number; total: number; got: number; lost: number; over: number; bonus: number }
 const SLUR = 32, LENIENT = .065;
 /** In a note's lanes: strummed with no fret held, shown as a bar across the neck. */
 export const OPEN = 64;
@@ -23,26 +25,34 @@ export class Round {
   held: boolean[] = [false, false, false, false, false]; word = ''; wordAt = -9; onHit = (_lane: number, _sharp: boolean) => {}; onDrop = () => {}; onPower = (_on: boolean) => {};
   /** Power fills by finishing runs of glowing notes, and doubles the score while it burns down. */
   power = 0; burning = false; private phrases: { left: number; lost: boolean }[] = []; private was = 0; private beat: number;
+  solos: Solo[] = [];
   private changed = -9; private struck = -9; private slurred = -9; private strumAt = -1;
   constructor(flat: number[], readonly lanes: number, readonly strum: boolean, chart: Chart, open = strum) {
     this.notes = []; for (let i = 0; i + 2 < flat.length; i += 3) this.notes.push({ at: flat[i], lanes: flat[i + 1] & OPEN ? (open ? OPEN : 1) : flat[i + 1] & 31, held: flat[i + 2], slur: strum && (flat[i + 1] & SLUR) > 0, phrase: -1, got: 0, end: 0, gone: false, last: 0 });
     let s = 0, k = 0; for (const n of this.notes) { k++; const x = Math.min(4, 1 + Math.floor(k / 10)); s += (100 * bits(n.lanes) + 100 * n.held) * x; } this.full = s; this.beat = 60 / chart.bpm;
+    for (let i = 0; i + 1 < (chart.solos?.length ?? 0); i += 2) { const from = chart.solos![i] - .03, to = chart.solos![i + 1] - .03, total = this.notes.filter(n => n.at >= from && n.at < to).length; if (total >= 8) this.solos.push({ from, to, total, got: 0, lost: 0, over: 0, bonus: 0 }); }
     // Every quarter of a minute or so, two bars hold a run of power notes.
     if (chart.stars?.length) for (let i = 0; i + 1 < chart.stars.length; i += 2) this.phrase(chart.stars[i], chart.stars[i + 1]);
     else for (let every = Math.max(16, Math.round(15 / this.beat / 4) * 4), b = chart.bar + 8; b + 8 < chart.beats.length; b += every) this.phrase(chart.beats[b] - .03, chart.beats[b + 8] - .03);
   }
+  /** The solo being played, or the one that has just ended. */
+  solo(t: number) { for (const s of this.solos) if (t > s.from - 1.2 && (s.over ? t < s.over + 2.6 : t < s.to + 1)) return s; return null; }
+  /** How much of the round's solo notes were hit, from 0 to 1, or nothing if it had none. */
+  get soloed() { let n = 0, k = 0; for (const s of this.solos) { n += s.total; k += s.got; } return n ? k / n : null; }
+  private inSolo(n: Note) { for (const s of this.solos) if (n.at >= s.from && n.at < s.to) return s; return null; }
   private phrase(from: number, to: number) { const run = this.notes.filter(n => n.at >= from && n.at < to); if (run.length < 3) return; for (const n of run) n.phrase = this.phrases.length; this.phrases.push({ left: run.length, lost: false }); }
   get base() { return Math.min(4, 1 + Math.floor(this.streak / 10)); }
   get times() { return this.base * (this.burning ? 2 : 1); }
   get accuracy() { const n = this.hit + this.missed; return n ? this.hit / n : 1; }
-  get stars() { const r = this.full ? this.score / this.full : 0; return r > .9 ? 5 : r > .74 ? 4 : r > .55 ? 3 : r > .32 ? 2 : 1; }
+  /** Bonuses for solos are extra, so they never decide the stars. */
+  get stars() { const r = this.full ? (this.score - this.solos.reduce((n, s) => n + s.bonus, 0)) / this.full : 0; return r > .9 ? 5 : r > .74 ? 4 : r > .55 ? 3 : r > .32 ? 2 : 1; }
   glows(n: Note) { return n.phrase >= 0 && !this.phrases[n.phrase].lost; }
   private drop() { if (this.streak >= 10) this.onDrop(); this.streak = 0; }
   private say(w: string, t: number) { this.word = w; this.wordAt = t; }
   private take(n: Note, lanes: number, t: number, slur = false) {
     const off = t - n.at, sharp = Math.abs(off) <= SHARP; if (!n.got && !slur) this.early.push(off); n.got |= lanes; this.struck = t; this.strumAt = -1; if (slur) this.slurred = t;
     if (n.got === n.lanes) {
-      this.streak++; this.best = Math.max(this.best, this.streak); this.hit++; if (n.held) { n.end = n.at + n.held; n.last = t; }
+      this.streak++; this.best = Math.max(this.best, this.streak); this.hit++; const solo = this.inSolo(n); if (solo) solo.got++; if (n.held) { n.end = n.at + n.held; n.last = t; }
       if (n.phrase >= 0) { const p = this.phrases[n.phrase]; if (--p.left === 0 && !p.lost) { this.power = Math.min(1, this.power + .25); this.onPower(false); } }
     }
     this.score += (sharp ? 100 : 60) * bits(lanes) * this.times; this.say(sharp ? 'Perfect' : off < 0 ? 'Early' : 'Late', t);
@@ -81,7 +91,7 @@ export class Round {
     for (let i = this.first; i < this.notes.length; i++) {
       const n = this.notes[i]; if (n.at > t) break;
       if (auto && !n.got && !n.gone) this.take(n, n.lanes, n.at);
-      if (n.got !== n.lanes && !n.gone && t > n.at + WINDOW) { n.gone = true; this.missed++; if (n.phrase >= 0) this.phrases[n.phrase].lost = true; this.drop(); this.say('Miss', t); }
+      if (n.got !== n.lanes && !n.gone && t > n.at + WINDOW) { n.gone = true; this.missed++; const solo = this.inSolo(n); if (solo) solo.lost++; if (n.phrase >= 0) this.phrases[n.phrase].lost = true; this.drop(); this.say('Miss', t); }
       if (n.end) {
         let on = auto; if (!on) { on = true; for (let l = 0; l < 5; l++) if (n.lanes >> l & 1 && !this.held[l]) on = false; }
         const to = Math.min(t, n.end); if (on && to > n.last) { this.score += (to - n.last) * 100 * this.times; if (whammy && this.glows(n)) this.power = Math.min(1, this.power + (to - n.last) / (this.beat * 24)); n.last = to; }
@@ -90,6 +100,7 @@ export class Round {
       }
       if (i === this.first && t > n.at + n.held + .6) this.first++;
     }
+    for (const s of this.solos) if (!s.over && s.got + s.lost === s.total) { s.over = Math.max(t, .01); s.bonus = s.got * 100; this.score += s.bonus; }
   }
   // Retain early hits, held frets and the streak when recycling a practice
   // block. At this point the last note in the old block is past its window.

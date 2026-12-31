@@ -5,7 +5,7 @@ import type { Chart } from './highway';
 export class Stage {
   private g;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
-  private since = 1; private energy = 0; private load = 0;
+  private since = 1; private energy = 0; private load = 0; private spot = 0;
   private people = Array.from({ length: 138 }, (_, i) => {
     const row = Math.floor(i / 46), phase = i * 9.83;
     return { x: (i % 46 + Math.sin(phase) * .39) * 16, y: 267 + row * 56 + Math.cos(phase * 2) * 16, size: 6 + row * 3 + Math.sin(phase), phase, row };
@@ -15,13 +15,14 @@ export class Stage {
     this.g = canvas.getContext('2d', { alpha: false })!;
   }
   hide() { if (!this.canvas.hidden) { this.canvas.hidden = true; this.since = 1; this.energy = 0; } }
-  draw(t: number, dt: number, chart: Chart, streak: number) {
+  draw(t: number, dt: number, chart: Chart, streak: number, solo = false) {
     this.since += dt;
     this.load = Math.min(1, Math.max(0, this.load + (dt > .023 ? .09 : -.009)));
     const calm = this.calm.matches, low = this.load > .45;
     if (this.since < (calm || this.load > .85 ? .25 : low ? .085 : .032)) return;
     this.canvas.hidden = false;
     this.energy += (Math.min(1, streak / 35) - this.energy) * Math.min(1, this.since * (streak ? 2 : 5));
+    this.spot += (+solo - this.spot) * Math.min(1, this.since * (solo ? 3 : 1.6));
     this.since = 0;
     const g = this.g, e = this.energy;
     let b = 0, hi = chart.beats.length;
@@ -76,6 +77,22 @@ export class Stage {
       g.restore();
     }
     g.lineCap = 'round';
+    // A solo: the house lights go down and follow spots cross over the player.
+    const spot = this.spot;
+    if (spot > .02) {
+      g.fillStyle = `rgba(3,3,12,${.5 * spot})`; g.fillRect(0, 0, 720, 405);
+      g.globalCompositeOperation = 'lighter';
+      for (const [from, lean, width] of [[70, 1, 74], [650, -1, 74], [215, 1, 52], [505, -1, 52]]) {
+        const sway = calm ? 0 : Math.sin(phase * .8 + from) * 26, end = 360 + lean * (width === 74 ? -70 : 60) + sway, f = g.createLinearGradient(from, 46, end, 330);
+        f.addColorStop(0, `rgba(255,246,214,${(.62 + beat * .16) * spot})`); f.addColorStop(.55, `rgba(255,214,140,${.2 * spot})`); f.addColorStop(1, 'rgba(255,190,90,0)');
+        g.fillStyle = f; g.beginPath(); g.moveTo(from - 4, 46); g.lineTo(from + 4, 46); g.lineTo(end + width, 330); g.lineTo(end - width, 330); g.fill();
+        const lamp = g.createRadialGradient(from, 46, 1, from, 46, 46); lamp.addColorStop(0, `rgba(255,252,238,${spot})`); lamp.addColorStop(.25, `rgba(255,220,150,${.5 * spot})`); lamp.addColorStop(1, 'rgba(255,190,90,0)');
+        g.fillStyle = lamp; g.fillRect(from - 46, 0, 92, 92);
+      }
+      // Sparks fall from the rig.
+      if (!low && !calm) for (let i = 0; i < 40; i++) { const x = (i * 137) % 720, fall = (t * (60 + i % 7 * 14) + i * 53) % 270; g.fillStyle = `rgba(255,${190 + i % 5 * 12},110,${(1 - fall / 270) * .75 * spot})`; g.fillRect(x + Math.sin(t * 2 + i) * 5, 48 + fall, 1.6, 5); }
+      g.globalCompositeOperation = 'source-over';
+    }
     for (const { x, y, size: s, phase: p, row } of this.people) {
       if (low && row === 0) continue;
       const bounce = calm ? 0 : e * (beat * 8 + Math.sin(phase * 5 + p) * 5);

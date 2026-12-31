@@ -335,7 +335,7 @@ export class Duet {
         const safe = c && validChart(c, l, this.track.dur) && JSON.stringify(c).length < maxBytes - 512;
         this.send({ k: 'notes', round, choice, chart: safe ? c : null });
       } else {
-        this.chart = chart;
+        this.chart = chart && { ...chart, solos: undefined }; // A friend on an older copy has no bonus for solos, so nobody gets one.
         this.message = chart ? '' : 'Not enough notes. Try another instrument or level.';
         this.update();
       }

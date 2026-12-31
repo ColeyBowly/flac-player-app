@@ -23,6 +23,8 @@ sealed class Chart(IAudioFiles files, Stems stems, NoteMaker? maker = null)
         public int[]? Bars { get; init; }
         /// <summary>Runs of power notes as start, end, start, end, in seconds.</summary>
         public double[]? Stars { get; init; }
+        /// <summary>Guitar solos as start, end, start, end, in seconds.</summary>
+        public double[]? Solos { get; init; }
         /// <summary>Written by Autochart, for one level only.</summary>
         public bool Made { get; init; }
     }
@@ -38,7 +40,7 @@ sealed class Chart(IAudioFiles files, Stems stems, NoteMaker? maker = null)
         var name = part.ToString().ToLowerInvariant();
         if (t.Dur <= Longest && maker?.Can(name) == true)
         {
-            var made = Cached(t, part)[..^5] + $"-{level}-f3b.json"; if (File.Exists(made)) return await File.ReadAllTextAsync(made, stop);
+            var made = Cached(t, part)[..^5] + $"-{level}-{(part == Part.Guitar ? "f3c" : "f3b")}.json"; if (File.Exists(made)) return await File.ReadAllTextAsync(made, stop);
             try { var map = await maker.Write(t.Path, $"{t.Path}|{t.Size}|{t.Modified}", name, level, progress, stop); await File.WriteAllTextAsync(made, JsonSerializer.Serialize(map, Store.Json), stop); return await File.ReadAllTextAsync(made, stop); }
             catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or FormatException or KeyNotFoundException or System.ComponentModel.Win32Exception) { Store.Log($"Notes: {e.Message}"); }
         }

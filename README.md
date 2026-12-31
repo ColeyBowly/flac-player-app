@@ -64,6 +64,8 @@ The Lyrics tab follows the song and jumps to any line you click. The current lin
 
 The guitar, bass and drum notes come from networks that learned from charts people made by hand. **Built with [Autochart](https://github.com/dvar0/autochart).** They run on your PC after one download of 1.6 GB, offered in the game's menu. The first instrument of a song then takes 15 to 25 seconds on a gaming graphics card (35 or more without one), and the others are quicker. **Remove them** under Output frees the space.
 
+Guitar solos on Hard and Expert are drawn a second time on their own. Faceplate then steadies their rhythm and moves the frets with the melody, which it hears with [Basic Pitch](https://github.com/spotify/basic-pitch) by Spotify. In the game a solo gets its own lights, a running score and a bonus.
+
 Without that download, and always for vocals, Faceplate uses simpler notes of its own. It takes the song apart, finds the struck notes, the beat and the tune, and gives bars that sound alike the same notes.
 
 **Practice** lets you drag a loop over the note overview and slow it to 50% without changing pitch. Press Esc to edit the loop. Practice and watch runs never count. **Career** keeps your best run for each song, instrument and difficulty. Stars unlock note and highway styles. Turn **Stage** off in setup or while paused to hide the crowd and lights.
@@ -94,6 +96,7 @@ Six more sets come from `art/night_skins.py`. The cassette winds from one reel t
 - [Autochart](https://github.com/dvar0/autochart)'s engine is AGPL-3.0. Faceplate ships it unchanged and runs it as a separate program. `build.ps1` pins the version, and its licences sit beside it in `notes/engine`.
 - Its networks, Fretformer 3, are under the Fretformer 3 Model License 1.0: **non-commercial use only**, with "Built with Autochart" shown.
 - The beat finder is md_beat_this by Francesco Foscarin, Filip Korzeniowski and Richard Vogl (Moises AI), under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), converted to ONNX.
+- [Basic Pitch](https://github.com/spotify/basic-pitch) is Copyright 2022 Spotify AB, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Faceplate ships its network unchanged.
 - They run on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and [Node.js](https://nodejs.org) (MIT).
 
 So Faceplate with these notes must stay free: no selling it, and no ads in it.

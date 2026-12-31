@@ -28,7 +28,7 @@ sealed partial class MainForm : Form
     StreamNow? _lastListen;
     bool _gaming;
     readonly Career _career = new();
-    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk; readonly Discord _discord = new();
+    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes"), solos: new(Path.Combine(AppContext.BaseDirectory, "models"))); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk; readonly Discord _discord = new();
 
     public MainForm(string[] args)
     {

@@ -16,6 +16,13 @@ foreach ($name in $want.Keys) {
     if ((Get-FileHash "$file.part").Hash -ne $want[$name]) { throw "The $name model download does not match what was expected." }
     Move-Item "$file.part" $file -Force
 }
+# What hears the melody of guitar solos: Basic Pitch by Spotify (Apache-2.0), from its release 0.4.0.
+$pitch = "$PSScriptRoot\models\pitch\nmp.onnx"; $sum = '2C3C1D144BFA61AD236E92E169C13535C880469A12A047D4E73451F2C059A0EC'; New-Item -ItemType Directory -Force (Split-Path $pitch) | Out-Null
+if (-not (Test-Path $pitch) -or (Get-FileHash $pitch).Hash -ne $sum) {
+    Invoke-WebRequest 'https://raw.githubusercontent.com/spotify/basic-pitch/9991303bba609a3b93089d13ec80d1d495083596/basic_pitch/saved_models/icassp_2022/nmp.onnx' -OutFile "$pitch.part" -UseBasicParsing
+    if ((Get-FileHash "$pitch.part").Hash -ne $sum) { throw 'The pitch model download does not match what was expected.' }
+    Move-Item "$pitch.part" $pitch -Force
+}
 # What writes the game's notes: the engine of Autochart (AGPL-3.0, github.com/dvar0/autochart), a separate program, unchanged. Its networks and what it runs on
 # are in notes\files.json, and Faceplate fetches those only when somebody asks for them.
 $engine = "$PSScriptRoot\notes\engine"; $commit = '45c1cdb6c7547ce983ec40d5878604d5b1418a73'

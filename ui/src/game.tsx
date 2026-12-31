@@ -51,7 +51,7 @@ export function Game({ audio }: { audio: Audio }) {
     return run && (!old || run.score >= old.score) ? run : old;
   };
   const refresh = () => act<Entry[]>('career').then(v => { if (here.current && v) setRows(withOlder(v, prefs.peek().game.best, tracks.peek())); });
-  const score = useRef<HTMLElement>(null), times = useRef<HTMLElement>(null), streak = useRef<HTMLElement>(null), fuel = useRef<HTMLElement>(null), hint = useRef<HTMLElement>(null), bar = useRef<HTMLElement>(null), count = useRef<HTMLDivElement>(null);
+  const score = useRef<HTMLElement>(null), times = useRef<HTMLElement>(null), streak = useRef<HTMLElement>(null), fuel = useRef<HTMLElement>(null), hint = useRef<HTMLElement>(null), bar = useRef<HTMLElement>(null), count = useRef<HTMLDivElement>(null), solo = useRef<HTMLDivElement>(null);
   // Everything the frame loop and the keys share. Not state, since it changes hundreds of times a second.
   const m = useRef({ lag: 0, cue: null as { at: number; from: number } | null, practice: null as ReturnType<typeof practiceChart> | null, total, tune: null as Tune | null, taps: [] as number[], back: 'menu' as Phase, phase: 'menu' as Phase, now: 0, last: 0, round: null as Round | null, asked: false, wait: 0, stuck: 0, started: false, auto: false, neck: null as Neck | null, pads: {} as Record<string, Set<number>>, axes: {} as Record<string, readonly number[]>, whammy: 0, padded: false, setup: -1, made: [] as number[], bind: -1, end: 0, chart: null as Chart | null }).current;
   const go = (p: Phase) => {
@@ -194,13 +194,16 @@ export function Game({ audio }: { audio: Audio }) {
         const seen = m.now + (prefs.value.game.video - prefs.value.game.shift) / 1000; if (m.phase === 'play') r.update(m.auto ? seen : m.now - prefs.value.game.shift / 1000, m.auto, m.whammy > 0);
       }
       const g = prefs.value.game;
-      if (g.stage === false) showStage.hide(); else if (m.phase === 'play') showStage.draw(m.now, dt, c, r.streak);
+      if (g.stage === false) showStage.hide(); else if (m.phase === 'play') { const s = r.solo(m.now); showStage.draw(m.now, dt, c, r.streak, !!s && !s.over && m.now > s.from - .4); }
       neck.gem = unlock[g.gem ?? 0] <= m.total ? g.gem ?? 0 : 0;
       neck.road = unlock[g.road ?? 0] <= m.total ? g.road ?? 0 : 0;
       r.progress = m.phase === 'done' ? 1 : Math.max(0, Math.min(1, m.practice ? m.now % m.practice.period / m.practice.period : m.now / t.dur));
       neck.draw(m.now + (g.video - g.shift) / 1000, dt, r, c, AHEAD[g.level] * g.speed, pal.value, audio.beat, m.padded ? null : g.keys.map(show), g.lefty, g.camera);
       if (score.current) { const put = (e: HTMLElement | null, v: string) => { if (e && e.textContent !== v) e.textContent = v; }; put(score.current, m.practice ? String(Math.floor((m.practice.elapsed + Math.max(0, m.now)) / m.practice.period) + 1) : Math.round(r.score).toLocaleString('en-US')); put(times.current, r.times + '×'); put(hint.current, m.padded ? 'Power ready' : 'Space for power'); put(streak.current, String(r.streak)); bar.current!.style.transform = `scaleX(${r.progress})`;
-        const n = m.phase !== 'play' ? '' : m.wait > 0 ? String(Math.ceil(m.wait * 2)) : !m.started && m.now < -.05 ? String(m.cue ? Math.ceil(-m.now) : Math.ceil(-m.now / LEAD * 3)) : ''; put(count.current, n); times.current!.dataset.full = String(r.base === 4 || r.burning); fuel.current!.style.transform = `scaleX(${r.power})`; const f = fuel.current!.parentElement!.parentElement!, state = r.burning ? 'on' : r.power >= .5 ? 'ready' : ''; if (f.dataset.power !== state) f.dataset.power = state; }
+        const n = m.phase !== 'play' ? '' : m.wait > 0 ? String(Math.ceil(m.wait * 2)) : !m.started && m.now < -.05 ? String(m.cue ? Math.ceil(-m.now) : Math.ceil(-m.now / LEAD * 3)) : ''; put(count.current, n);
+        const s = m.phase === 'play' ? r.solo(m.now) : null, box = solo.current!, look = !s ? '' : s.over ? 'over' : 'on'; if (box.dataset.solo !== look) box.dataset.solo = look;
+        if (s) { const heard = s.got + s.lost, share = Math.floor((s.over ? s.got / s.total : heard ? s.got / heard : 1) * 100); put(box.children[0] as HTMLElement, !s.over ? 'Guitar solo' : share === 100 ? 'Perfect solo' : share >= 85 ? 'Great solo' : 'Solo over'); put(box.children[1] as HTMLElement, heard || s.over ? share + '%' : 'Get ready'); put(box.children[2] as HTMLElement, s.over && s.bonus ? '+' + s.bonus.toLocaleString('en-US') : ''); }
+        times.current!.dataset.full = String(r.base === 4 || r.burning); fuel.current!.style.transform = `scaleX(${r.power})`; const f = fuel.current!.parentElement!.parentElement!, state = r.burning ? 'on' : r.power >= .5 ? 'ready' : ''; if (f.dataset.power !== state) f.dataset.power = state; }
     };
     // Guitars show up as game pads: frets are A B Y X LB, the strum bar is up and down, and tilting the neck or Back sets off the power.
     const pads = (stamp: number) => { const g = prefs.value.game;
@@ -229,7 +232,7 @@ export function Game({ audio }: { audio: Audio }) {
   return <div class={'game' + (phase === 'play' ? ' on' : '')}>
     <canvas class="concert" ref={stage} aria-hidden="true" hidden />
     <canvas ref={canvas} aria-hidden="true" />
-    {(phase === 'play' || phase === 'pause' || phase === 'done') && <><div class="tally"><span>{m.practice ? 'Loop' : 'Score'}</span><strong ref={score}>0</strong></div><div class="tally right"><span>Streak</span><strong ref={streak}>0</strong><b ref={times}>1×</b><div class="fuel"><i ref={fuel} /></div><span class="hint" ref={hint}>Space for power</span></div><div class="along"><i ref={bar} /></div><div class="count" ref={count} /></>}
+    {(phase === 'play' || phase === 'pause' || phase === 'done') && <><div class="tally"><span>{m.practice ? 'Loop' : 'Score'}</span><strong ref={score}>0</strong></div><div class="tally right"><span>Streak</span><strong ref={streak}>0</strong><b ref={times}>1×</b><div class="fuel"><i ref={fuel} /></div><span class="hint" ref={hint}>Space for power</span></div><div class="along"><i ref={bar} /></div><div class="count" ref={count} /><div class="solo" ref={solo}><span /><strong /><b /></div></>}
     {phase === 'friend' && (d ? <Lobby room={d} parts={PARTS} leave={leave} /> : <Invite open={open} back={leave} />)}
     {d && phase === 'play' && <Rival room={d} />}
     {auto && phase === 'play' && <div class="note">Playing itself. Esc to stop.</div>}
@@ -256,7 +259,7 @@ export function Game({ audio }: { audio: Audio }) {
         <div class="dots" role="img" aria-label={`${tune.taps} of ${TAPS}`}>{Array.from({ length: TAPS }, (_, i) => <i key={i} class={i < tune.taps ? 'on' : ''} />)}</div><footer><button class="btn" onClick={() => tuneOver(false)}>Cancel</button></footer></div>)}
     {phase === 'pause' && <div class="sheet small" role="dialog" aria-label="Paused"><h2>{d && !d.closed ? d.pausedBy + ' paused the game' : 'Paused'}</h2>{d?.closed && <p>{d.message}</p>}<Camera /><StageSwitch /><footer><button class="btn go" onClick={resume}>Keep playing</button>{!d && <><button class="btn" onClick={() => begin(auto, m.practice?.loop)}>Start over</button>{m.practice && <button class="btn" onClick={() => go('practice')}>Edit loop</button>}<button class="btn" onClick={() => go('menu')}>Change level</button></>}<button class="btn" onClick={closeGame}>Quit</button></footer></div>}
     {phase === 'done' && r && <div class="sheet" role="dialog" aria-label="Results">{song}<Stars n={r.stars} big />
-      <dl><div><dt>Score</dt><dd>{Math.round(r.score).toLocaleString('en-US')}</dd></div><div><dt>Notes hit</dt><dd>{Math.round(r.accuracy * 100)}%</dd></div><div><dt>Longest streak</dt><dd>{r.best}</dd></div></dl>
+      <dl><div><dt>Score</dt><dd>{Math.round(r.score).toLocaleString('en-US')}</dd></div><div><dt>Notes hit</dt><dd>{Math.round(r.accuracy * 100)}%</dd></div><div><dt>Longest streak</dt><dd>{r.best}</dd></div>{r.soloed != null && <div><dt>{r.solos.length > 1 ? 'Solos' : 'Solo'}</dt><dd>{Math.floor(r.soloed * 100)}%</dd></div>}</dl>
       {r.fullCombo && !auto && <p class="new">Full combo</p>}
       {auto ? <p>That was the computer. Your turn.</p> : record && <p class="new">New best on {LEVELS[o.level]}{o.part === 'everything' ? '' : ` ${PARTS.find(p => p[0] === o.part)![1].toLowerCase()}`}!</p>}
       {Math.abs(off) >= 12 && <p class="shift">You hit most notes about {Math.abs(off)} ms {off > 0 ? 'late' : 'early'}, which is often a delay in the screen or headphones. <button class="btn" onClick={() => { setGame({ shift: cap(o.shift + off), video: cap(o.video + off) }); r.early = []; say('Timing adjusted'); }}>Adjust the timing</button></p>}
