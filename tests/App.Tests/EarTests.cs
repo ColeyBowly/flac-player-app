@@ -56,6 +56,25 @@ public class EarTests
     }
 
     [Fact]
+    public void HearsAtTheSidesWhatLoudnessDoesNotTell()
+    {
+        // A steady tone covers the guitar, and only a trace of its tune is left. At the sides it is plain to hear.
+        int[] tune = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1]; var at = Enumerable.Range(0, 64).Select(i => i * .25).ToArray(); const double fps = 22050 / 256.0;
+        var starts = Enumerable.Range(0, (int)(17 * fps)).Select(f => { var x = new float[88]; var i = Math.Min(63, (int)(f / fps / .25)); foreach (var k in new[] { 24, 31, 36 }) x[k + 5 * tune[i % 16]] = .6f; return x; }).ToArray();
+        var tone = Guitar(at.Select(t => (t, 20)), 17); var trace = Guitar(at.Select((t, i) => (t, 33 + 3 * tune[i % 16])), 17); Ear Make(Solos.Heard? sides) => new([.. tone.Zip(trace, (a, b) => a.Zip(b, (x, y) => Math.Max(x, y - 24)).ToArray())], Quiet(17), Fps) { Sides = sides };
+        int Wrong(Solos.Heard? sides) { var way = Make(sides).Lanes(at, 5); return Enumerable.Range(1, 63).Count(i => Math.Sign(tune[i % 16] - tune[(i - 1) % 16]) != Math.Sign(way[i] - way[i - 1])); }
+        Assert.InRange(Wrong(null), 8, 63); Assert.Equal(0, Wrong(new(0, starts, starts)));
+    }
+
+    [Fact]
+    public void ALongStayBreaksUp()
+    {
+        // Nothing changes at all, and still nobody wants forty of the same.
+        var at = Enumerable.Range(0, 40).Select(i => i * .125).ToArray(); var x = new float[88]; x[30] = .6f; var all = Enumerable.Repeat(x, 600).ToArray(); var hum = Enumerable.Range(0, 80).Select(b => Enumerable.Repeat(b == 20 ? -5f : -60, 400).ToArray()).ToArray();
+        var way = new Ear(hum, Quiet(400 / Fps), Fps) { Sides = new(0, all, all) }.Lanes(at, 5); Assert.All(way, l => Assert.InRange(l, 0, 4));
+    }
+
+    [Fact]
     public void ReadsTheTablesOfTheNoteMaker()
     {
         var song = Enumerable.Range(0, 160).Select(i => (i * .25, 20 + i / 2 % 4 * 5)); var sounds = new[] { Quiet(40), Quiet(40), Quiet(40), Guitar(song, 40), Quiet(40), Quiet(40) }; var n = sounds[0][0].Length;

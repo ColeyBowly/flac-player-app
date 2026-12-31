@@ -75,6 +75,50 @@ sealed class Ear
         return [.. x.Select((v, i) => { v[4] = i > 0 ? x[i - 1][0] : 0; v[5] = i + 1 < x.Length ? x[i + 1][0] : 0; var s = w[9]; for (var k = 0; k < 9; k++) s += w[k] * v[k]; return Logistic(s); })];
     }
 
+    // ---- hearing at the sides ----
+    /// <summary>The pitches in what differs between left and right, for the whole song. With a wide guitar this tells a change of note much better than loudness does.</summary>
+    public Solos.Heard? Sides { get; set; }
+    /// <summary>For every note: what was heard at the sides, how likely it is another than the one before, and if so, that it is higher. Null if there is nothing at the sides.</summary>
+    (double[][] Heard, double[] Moves, double[] Rises)? Beside(double[] at)
+    {
+        if (Sides is not { Starts: { Length: > 200 } x } sides || at.Length < 2) return null;
+        const double fps = 22050 / 256.0; const int keys = 88, bands = 60; var n = at.Length; var heard = new double[n][]; var gap = at.Select((t, i) => i == 0 ? 9 : t - at[i - 1]).ToArray();
+        for (var i = 0; i < n; i++)
+        {
+            var end = Math.Min(at[i] + .25, i + 1 < n ? at[i + 1] : double.MaxValue); var a = Math.Clamp((int)Math.Round((at[i] - sides.From) * fps), 0, x.Length - 6); var z = Math.Max(a + 3, (int)Math.Min(x.Length - 1, (end - sides.From) * fps));
+            var v = new double[keys]; for (var t = a + 1; t < z; t++) for (var k = 0; k < keys; k++) v[k] += x[t][k]; var usual = Percentile(v, 50); heard[i] = [.. v.Select(q => Math.Pow(Math.Max(0, q - usual) / (z - a - 1), 2))];
+        }
+        // One short note is hard to tell, so the quarter of a second before is also held against the one after.
+        var u = heard.Select(Unit).ToArray(); double[][] before = new double[n][], after = new double[n][];
+        for (var i = 0; i < n; i++)
+        {
+            double[] b = new double[keys], a = new double[keys]; void Add(double[] to, double[] v) { for (var k = 0; k < keys; k++) to[k] += v[k]; }
+            for (var j = i; j < n && at[j] - at[i] < .24 && (j == i || gap[j] < .6); j++) Add(a, u[j]);
+            for (var j = i - 1; j >= 0 && at[i] - at[j] <= .26 && gap[j + 1] < .6; j--) Add(b, u[j]);
+            (before[i], after[i]) = (Unit(b), Unit(a));
+        }
+        var w = Sounds(at, bands); var s = w.Select(Unit).ToArray(); var (loud, pitch, around) = (Alike(s), Alike(u), Alike([.. before.Select((v, i) => Dot(v, after[i]))])); double[] moves = new double[n], rises = new double[n]; rises[0] = .5;
+        for (var i = 0; i < n; i++)
+        {
+            moves[i] = Logistic(Dot(Move, [loud[i].Alike, loud[i].More, pitch[i].Alike, pitch[i].More, around[i].Alike, around[i].More, Math.Log(Math.Clamp(gap[i], .03, 1)), 1])); if (i == 0) continue;
+            var (l, p, q) = (Shift(s[i - 1], s[i], 8), Shift(u[i - 1], u[i], 12), Shift(before[i], after[i], 12)); double Low(int a, int z) => (Middle(w[i], a, z) - Middle(w[i - 1], a, z)) / 5; double Step(double by) => Math.Clamp(by, -2, 2);
+            rises[i] = Logistic(Dot(Rise, [l.Best, l.Mean, Low(0, bands), Low(0, 30), Low(20, bands), p.Best, p.Near, p.Mean, Step((Middle(heard[i], 0, keys) - Middle(heard[i - 1], 0, keys)) / 6), Step((Middle(heard[i], 0, 40) - Middle(heard[i - 1], 0, 40)) / 6),
+                Step((Peak(heard[i]) - Peak(heard[i - 1])) / 8d), q.Best, q.Mean, Step((Middle(after[i], 0, keys) - Middle(before[i], 0, keys)) / 12), 1]));
+        }
+        return (u, moves, rises);
+    }
+    static readonly double[] Move = [-8.4418, 3.3302, -4.5804, 1.7003, 1.7194, -.6404, .572, 10.2429],
+        Rise = [2.166, 3.7646, .6508, .2031, .0012, .3335, .7303, .6146, .2651, -.3647, -.1221, .4338, 1.3853, -.1253, .0498];
+    /// <summary>Where the weight lies between two bands or keys.</summary>
+    static double Middle(double[] w, int from, int to) { double m = 0, n = 1e-6; for (var k = from; k < to; k++) if (w[k] > 0) { m += w[k] * k; n += w[k]; } return m / n; }
+    static int Peak(double[] v) => Array.IndexOf(v, v.Max());
+    /// <summary>How well one sound fits the next when moved up, less how well when moved down: the best of all steps, the best of the near ones, and on average.</summary>
+    static (double Best, double Near, double Mean) Shift(double[] a, double[] b, int most)
+    {
+        double[] up = new double[most], down = new double[most]; for (var d = 1; d <= most; d++) for (var k = d; k < a.Length; k++) { up[d - 1] += a[k - d] * b[k]; down[d - 1] += a[k] * b[k - d]; }
+        return (up.Max() - down.Max(), up.Take(7).Max() - down.Take(7).Max(), up.Average() - down.Average());
+    }
+
     /// <summary>What each note sounds like: how far each band stands out from its neighbours, which leaves the note and not the amplifier.</summary>
     double[][] Sounds(double[] at, int bands)
     {
@@ -92,13 +136,17 @@ sealed class Ear
     /// <summary>How alike each note is to the one before, and to what is usual around there.</summary>
     static (double Alike, double More)[] Alike(double[][] u)
     {
-        var s = u.Select((v, i) => i == 0 ? 1 : Dot(v, u[i - 1])).ToArray(); return [.. s.Select((v, i) => (v, v - Percentile(s.AsSpan(Math.Max(0, i - 12)..Math.Min(s.Length, i + 13)), 50)))];
+        return Alike(u.Select((v, i) => i == 0 ? 1 : Dot(v, u[i - 1])).ToArray());
+    }
+    static (double Alike, double More)[] Alike(double[] s)
+    {
+        return [.. s.Select((v, i) => (v, v - Percentile(s.AsSpan(Math.Max(0, i - 12)..Math.Min(s.Length, i + 13)), 50)))];
     }
     /// <summary>How likely it is that a note is higher than the one before, from which way its bands moved.</summary>
     static double Rises(double[] w0, double[] w1, double[] u0, double[] u1)
     {
         double up = double.MinValue, down = double.MinValue, ups = 0, downs = 0; for (var s = 1; s <= 8; s++) { double a = 0, b = 0; for (var k = 8; k < 62; k++) { a += u0[k - s] * u1[k]; b += u0[k + s] * u1[k]; } up = Math.Max(up, a); down = Math.Max(down, b); ups += a; downs += b; }
-        double Middle(double[] w, int a, int z) { double m = 0, n = 1e-6; for (var k = a; k < z; k++) if (w[k] > 0) { m += w[k] * k; n += w[k]; } return m / n; } double Moved(int a, int z) => Middle(w1, a, z) - Middle(w0, a, z);
+        double Moved(int a, int z) => Middle(w1, a, z) - Middle(w0, a, z);
         return Math.Clamp(Logistic(3.7619 * (up - down) + 10.2841 * (ups - downs) / 8 + .1546 * Moved(0, Top) + .084 * Moved(0, 30) - .0307 * Moved(20, Top) - .0964), .05, .95);
     }
 
@@ -116,12 +164,17 @@ sealed class Ear
             var there = _level[i..z]; if (Percentile(there, 50) < _loud - 17.5 || there.Count(e => e > _loud - 22) < .7 * there.Length) continue; // no guitar
             var hits = 0; for (var t = i + 2; t < z - 2; t++) { if (_all[t] <= .5 * usual) continue; var top = true; for (var k = Math.Max(i, t - 4); top && k < Math.Min(z, t + 5); k++) top = _all[k] <= _all[t]; if (top) hits++; } if (hits < (level == 0 ? 1.2 : 2) * (b - a)) continue; // it only rings
             // Of all 16ths, the surest ones that leave room for each other, and rather those on the half beats. Closer than eight a second it is mostly guessing, and easier levels want fewer.
-            var space = level switch { 0 => .7, 1 => .35, _ => .116 };
+            const double quick = .116;
             var step = res / 4; var ticks = new List<int>(); for (var t = 0; sec(t) < b - .1; t += step) if (sec(t) > a + (g == 0 ? .02 : .1) && sec(t) * _fps < _frames - 8) ticks.Add(t); if (ticks.Count < 4) continue;
-            var at = ticks.Select(t => sec(t)).ToArray(); var p = Starts([.. ticks], at, res); var keep = new List<int>();
-            foreach (var k in Enumerable.Range(0, p.Length).Where(k => p[k] > .37).OrderByDescending(k => p[k] + (ticks[k] / step % 2 == 0 ? .15 : 0) + (level < 2 && ticks[k] % res == 0 ? .3 : 0))) if (keep.TrueForAll(q => Math.Abs(at[q] - at[k]) >= space)) keep.Add(k);
-            keep.Sort(); if (keep.Count < Math.Max(4, (level == 0 ? .6 : .8) * (b - a))) continue;
-            var starts = keep.Select(k => at[k]).ToArray(); var lanes = Lanes(starts, Chart.Lanes[level]);
+            var at = ticks.Select(t => sec(t)).ToArray(); var p = Starts([.. ticks], at, res);
+            List<int> Pick(double space, double beat)
+            {
+                var o = new List<int>(); foreach (var k in Enumerable.Range(0, p.Length).Where(k => p[k] > .37).OrderByDescending(k => p[k] + (ticks[k] / step % 2 == 0 ? .15 : 0) + (ticks[k] % res == 0 ? beat : 0))) if (o.TrueForAll(q => Math.Abs(at[q] - at[k]) >= space)) o.Add(k); o.Sort(); return o;
+            }
+            var keep = Pick(level switch { 0 => .7, 1 => .35, _ => quick }, level < 2 ? .3 : 0); if (keep.Count < Math.Max(4, (level == 0 ? .6 : .8) * (b - a))) continue;
+            var starts = keep.Select(k => at[k]).ToArray();
+            // A tune is easier to follow note by note, so the easier levels take their frets from all of it.
+            var full = level < 2 && Sides != null ? Pick(quick, 0) : keep; var tune = Lanes([.. full.Select(k => at[k])], Chart.Lanes[level]); var lanes = keep.Select(k => tune[full.IndexOf(full.MinBy(q => Math.Abs(q - k)))]).ToArray();
             for (var k = 0; k < keep.Count; k++)
             {
                 var next = k + 1 < keep.Count ? starts[k + 1] : b; var held = 0; if (next - starts[k] > .45) { int f = Frame(starts[k] + .06), last = Frame(next - .1), e = f; while (e < last && _level[e] > _level[f] - 12) e++; var until = e / _fps; if (until - starts[k] > .35) while (ticks[keep[k]] + held + step / 2 is var t && sec(t) < until) held += step / 2; }
@@ -133,17 +186,23 @@ sealed class Ear
     /// <summary>Frets for single notes, from what they sound like: they move when the sound does, in the direction it does, and come back to where they were when it does.</summary>
     internal int[] Lanes(double[] at, int top)
     {
-        var w = Sounds(at, Top); var u = w.Select(Unit).ToArray(); var alike = Alike(u); double[] near = [0, 0, -.5, -1.2, -2.5]; var mid = (top - 1) / 2.0 - (top == 5 ? .5 : 0); double Middle(int l) => -.08 * Math.Abs(l - mid);
-        var beams = Enumerable.Range(0, top).Select(l => (Score: Middle(l), Way: new[] { l })).ToList();
+        // Without anything at the sides, loudness has to do. That knows less, and a move is worth more there, because its odds are shared between the ways to go and it would lose to staying.
+        var beside = Beside(at); var w = Sounds(at, Top); var u = beside?.Heard ?? [.. w.Select(Unit)]; var alike = Alike(u); var worth = beside is null ? .4 : .1; double[] near = [0, 0, -.5, -1.2, -2.5]; var mid = (top - 1) / 2.0 - (top == 5 ? .5 : 0); double Centre(int l) => -.08 * Math.Abs(l - mid);
+        var beams = Enumerable.Range(0, top).Select(l => (Score: Centre(l), Way: new[] { l })).ToList();
         for (var i = 1; i < at.Length; i++)
         {
-            var gap = at[i] - at[i - 1]; var moves = Math.Clamp(Logistic(-13.6682 * alike[i].Alike + 6.3253 * alike[i].More + .6837 * Math.Log(Math.Clamp(gap, .03, 1)) + 13.9774), .02, .98); var rises = Rises(w[i - 1], w[i], u[i - 1], u[i]);
+            var gap = at[i] - at[i - 1]; var moves = Math.Clamp(beside?.Moves[i] ?? Logistic(-13.6682 * alike[i].Alike + 6.3253 * alike[i].More + .6837 * Math.Log(Math.Clamp(gap, .03, 1)) + 13.9774), .02, .98); var rises = beside is { } b ? Math.Clamp(b.Rises[i], .05, .95) : Rises(w[i - 1], w[i], u[i - 1], u[i]);
             var like = new List<(int Note, double How)>(); for (var j = Math.Max(0, i - 8); j < i - 1; j++) if (at[i] - at[j] < 2.2 && Dot(u[i], u[j]) is var m && m > .8) like.Add((j, .4 * (m - .8) / .2));
-            var next = new List<(double Score, int[] Way)>(beams.Count * top); // the .4 is because a move has to share its odds between the ways to go, and would lose to staying too often
-            foreach (var (score, way) in beams) for (var l = 0; l < top; l++)
+            var next = new List<(double Score, int[] Way)>(beams.Count * top);
+            foreach (var (score, way) in beams)
             {
-                var d = l - way[^1]; var q = gap >= .6 ? Math.Log(.2) + .4 * near[Math.Abs(d)] : d == 0 ? Math.Log(1 - moves) : .4 + Math.Log(moves) + Math.Log(d > 0 ? rises : 1 - rises) + near[Math.Abs(d)]; foreach (var (j, how) in like) q += way[j] == l ? how : -how;
-                next.Add((score + q + Middle(l), [.. way, l]));
+                // After six of the same, every further one costs, so that a long stay breaks up where a change is most likely.
+                var stay = 1; while (stay < 6 && stay < i && way[i - 1 - stay] == way[i - 1] && at[i - stay] - at[i - stay - 1] < .6) stay++; var tired = beside != null && stay == 6 ? .3 : 0;
+                for (var l = 0; l < top; l++)
+                {
+                    var d = l - way[^1]; var q = gap >= .6 ? Math.Log(.2) + .4 * near[Math.Abs(d)] : d == 0 ? Math.Log(1 - moves) : worth + Math.Log(moves) + Math.Log(d > 0 ? rises : 1 - rises) + near[Math.Abs(d)]; foreach (var (j, how) in like) q += way[j] == l ? how : -how; if (d == 0) q -= tired;
+                    next.Add((score + q + Centre(l), [.. way, l]));
+                }
             }
             beams = [.. next.OrderByDescending(n => n.Score).Take(30)];
         }
@@ -156,13 +215,16 @@ sealed class Ear
     {
         if (at.Length < 8) return 0; var w = Sounds(at, Top); var u = w.Select(Unit).ToArray(); var alike = Alike([.. Sounds(at, 60).Select(Unit)]); var moved = 0;
         double[] mean = [.659, .735, .449, -.023, -1.685, .237], spread = [.474, .182, .358, .137, .432, .425], weight = [-.78, -2.09, 2.0, .16, .28, -.54];
+        // What is heard at the sides goes by the same rule, and has to be surer still.
+        var beside = Beside(at);
         // Only where the chart's own changes of fret already go with changes of sound. In other songs the sound says little, and it would be wrong more often than right.
-        var near = Enumerable.Range(1, at.Length - 1).Where(i => at[i] - at[i - 1] < .6).ToArray(); if (Agree([.. near.Select(i => (-alike[i].Alike, frets[i] != frets[i - 1]))]) < .69) return 0;
+        var near = Enumerable.Range(1, at.Length - 1).Where(i => at[i] - at[i - 1] < .6).ToArray(); bool Goes(Func<int, double> sound, double least) => Agree([.. near.Select(i => (sound(i), frets[i] != frets[i - 1]))]) >= least;
+        var loudness = Goes(i => -alike[i].Alike, .69); if (beside is { } own && !Goes(i => own.Moves[i], .82)) beside = null; if (!loudness && beside is null) return 0;
         for (var i = 1; i < at.Length; i++)
         {
             var gap = at[i] - at[i - 1]; if (frets[i] != frets[i - 1] || gap is >= .6 or < .09 || leave(at[i])) continue;
-            double[] x = [0, alike[i].Alike, 0, alike[i].More, Math.Log(gap), BitOperations.PopCount((uint)frets[i]) > 1 ? 1 : 0]; var s = 1.53; for (var k = 0; k < x.Length; k++) s += weight[k] * (x[k] - mean[k]) / spread[k]; if (Logistic(s) <= .6) continue;
-            var end = i + 1; while (end < at.Length && frets[end] == frets[i] && at[end] - at[end - 1] < .6) end++; var rises = Rises(w[i - 1], w[i], u[i - 1], u[i]); var was = frets[i]; var best = 0; var how = double.MinValue;
+            double[] x = [0, alike[i].Alike, 0, alike[i].More, Math.Log(gap), BitOperations.PopCount((uint)frets[i]) > 1 ? 1 : 0]; var s = 1.53; for (var k = 0; k < x.Length; k++) s += weight[k] * (x[k] - mean[k]) / spread[k]; if (!(loudness && Logistic(s) > .6 || beside?.Moves[i] > .8)) continue;
+            var end = i + 1; while (end < at.Length && frets[end] == frets[i] && at[end] - at[end - 1] < .6) end++; var rises = beside is { } b ? Math.Clamp(b.Rises[i], .05, .95) : Rises(w[i - 1], w[i], u[i - 1], u[i]); var was = frets[i]; var best = 0; var how = double.MinValue;
             foreach (var to in new[] { was << 1, (was & 1) == 0 ? was >> 1 : 0 })
             {
                 if (to == 0 || to >= 1 << top || end < at.Length && at[end] - at[end - 1] < .6 && frets[end] == to) continue; // no room, or it would only move the repeat along

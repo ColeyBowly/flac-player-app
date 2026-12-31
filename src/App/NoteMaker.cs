@@ -129,7 +129,10 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
                 return await File.ReadAllTextAsync(file, stop);
             }
             var text = await Make(o, .95, null, v => progress(v * share)); if (Ear.MendBeats(beats)) text = await Make(Path.Combine(o, "again"), .95, null, v => progress(v * share)); // rare, and then right for every part and level
-            var ear = part == "guitar" ? await Task.Run(() => Ear.Load(split), stop) : null; var runs = lead ? Runs(text, level) : []; 
+            var ear = part == "guitar" ? await Task.Run(() => Ear.Load(split), stop) : null; float[]? pcm = null; var rate = 0;
+            if (part == "guitar" && solos?.Ready == true)
+                try { await Task.Run(() => { pcm = new AudioFiles().Stereo(song, 0, stop, out rate); if (ear != null) ear.Sides = solos.Sides(pcm, rate, stop); }, stop); } catch (Exception e) when (e is InvalidOperationException or IOException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException) { Store.Log($"Sides: {e.Message}"); }
+            var runs = lead ? Runs(text, level) : [];
             if (pair) try { return Read(text, part, level, ear: ear, expert: await Make(Path.Combine(o, "expert"), .95, null, v => progress(share + (1 - share) * Math.Max(0, v - .5) * 2), true)); } catch (InvalidOperationException e) { Store.Log($"Chords: {e.Message}"); }
             if (runs.Length == 0) return Read(text, part, level, ear: ear);
             // Solos are drawn again on their own, this time without chance, and then both drafts and the melody are weighed against each other. The song can be played without that.
@@ -137,7 +140,7 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             try
             {
                 again = await Make(Path.Combine(o, "solo"), 0, new { chartText = text, difficulty = Levels[level], regions = runs.Select(r => new { startTick = r.From, endTick = r.To }), knobs, tries = 1, seed = 7 }, v => progress(share + (1 - share) * v * .9));
-                if (solos?.Ready == true) tunes = await Task.Run(() => { var pcm = new AudioFiles().Stereo(song, 0, stop, out var rate); return runs.Select(r => (Solos.Heard?)solos.Hear(pcm, rate, r.Start - 1, r.End + 1.5, stop)).ToArray(); }, stop);
+                if (solos?.Ready == true && pcm != null) tunes = await Task.Run(() => runs.Select(r => (Solos.Heard?)solos.Hear(pcm, rate, r.Start - 1, r.End + 1.5, stop)).ToArray(), stop);
             }
             catch (Exception e) when (e is InvalidOperationException or IOException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException) { Store.Log($"Solo: {e.Message}"); }
             return Read(text, part, level, again, tunes, ear);
