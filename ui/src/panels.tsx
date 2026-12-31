@@ -116,6 +116,9 @@ function Output() {
     {e.mode === 'Exclusive' && <Check label="Give the device back when paused" value={e.releaseOnPause} on={releaseOnPause => setEngine({ releaseOnPause })} />}
     {e.volumeDb < 0 && e.mode === 'Exclusive' && <div class="full"><p>Direct output with the volume at Full is bit-perfect. Turn your amp or headphones down first, because Full is loud.</p><button class="btn" onClick={() => setEngine({ volumeDb: 0 })}>Set volume to Full</button></div>}
     <Choice label="Even out loudness" value={e.replayGain} options={[['Off', 'Off'], ['Track', 'By track'], ['Album', 'By album']]} on={replayGain => setEngine({ replayGain })} />
+    <Choice label="Song changes" value={e.songChange} options={[['Off', 'Off'], ['Blend', 'Blend'], ['OnBeat', 'On the beat']]} on={songChange => setEngine({ songChange })} />
+    {e.songChange !== 'Off' && <Range label="Blend length" value={e.blendSeconds} min={2} max={12} step={1} show={e.blendSeconds + ' s'} on={blendSeconds => setEngine({ blendSeconds })} />}
+    <p class="note">{e.songChange === 'OnBeat' && 'Similar beats line up. Other songs blend normally. '}Albums in order stay gapless. The blend itself isn’t bit-perfect. If Direct is bit-perfect, everything outside the blend stays that way.</p>
     <Range label="Buffer" value={e.bufferMs} min={30} max={500} step={10} show={e.bufferMs + ' ms'} on={bufferMs => setEngine({ bufferMs })} />
     <section><h3>Music folders</h3>{folders.value.map(f => <div class="folder" key={f}><span title={f}>{f}</span><button class="bare" aria-label={`Remove ${f}`} title="Remove from library" onClick={() => act('removeFolder', { path: f })}><Icon n="x" s={14} /></button></div>)}<div class="actions"><button class="btn" onClick={() => act('addFolder')}>Add folder</button><button class="btn" onClick={() => act('rescan')}>Scan again</button></div></section>
     <Version />

@@ -32,7 +32,7 @@ sealed partial class MainForm : Form
         // Direct is something to choose, because it silences every other program on the device.
         _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20, Mode = OutputMode.Shared };
         _streams = [new(this, StreamSite.Spotify), new(this, StreamSite.Apple)]; _stream = _streams[0]; foreach (var s in _streams) s.Changed += () => StreamChanged(s); var models = Path.Combine(AppContext.BaseDirectory, "models"); _chart = new(_files, new(models), _notes); _voice = new(models, _files);
-        _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id]);
+        _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id], () => _library.Tracks);
         var session = Store.Load<SessionFile>("session.json");
         _library.PruneLoose(t => session.Ids.Contains(t.Id) || _lists.Playlists.Any(p => p.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase)));
         _queue.Restore(session);
@@ -44,7 +44,7 @@ sealed partial class MainForm : Form
         _normal = _settings.Bounds is [var x, var y, var bw, var bh] && Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new(x + 40, y, Math.Max(1, bw - 80), 30))) ? new(x, y, bw, bh) : new(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
         Bounds = _normal; if (_settings.Maximized) WindowState = FormWindowState.Maximized;
 
-        _engine.TrackStarted += s => Ui(() => { _queue.OnStarted(s); PushStatus(); });
+        _engine.TrackStarted += s => Ui(() => { _queue.OnStarted(s); _keys?.Show(_queue.Current, _engine.Status.State); PushStatus(); });
         _engine.QueueEnded += () => Ui(() => { _queue.OnEnded(); PushStatus(); });
         _engine.TrackFailed += (s, m) => Ui(() => { Toast(m, true); _queue.OnFailed(s); PushStatus(); });
         _engine.StatusChanged += () => Ui(PushStatus);
@@ -56,8 +56,10 @@ sealed partial class MainForm : Form
         Load += async (_, _) => { try { await StartWeb(); } catch (Exception e) { Store.Log(e); MessageBox.Show(this, "Faceplate could not start its display. Install the Microsoft Edge WebView2 Runtime and try again.\n\n" + e.Message, "Faceplate"); Close(); } };
     }
 
+    bool _inGame;
     /// <summary>The preamp belongs to the equalizer, so switching that off must leave the signal untouched.</summary>
     EngineSettings ForEngine(EngineSettings s) => s with { ReleaseOnPause = s.ReleaseOnPause || _park != null, // Spotify and files take turns with the device
+        SongChange = _inGame ? SongChange.Off : s.SongChange,
         VolumeDb = s.VolumeDb <= -100 ? double.NegativeInfinity : s.VolumeDb, PreampDb = s.EqEnabled ? s.PreampDb : 0 };
     void Ui(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }
 
@@ -190,6 +192,7 @@ sealed partial class MainForm : Form
             case "updateCheck": LookForUpdate(true); return null;
             case "updateNow": if (!Updates.IsInstalled) { OpenWeb($"https://github.com/{Updates.Project}/releases/latest"); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
             case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; SetDesk(); _desk?.Send("prefs", _settings.Prefs); return null;
+            case "inGame": _inGame = Bool("on"); _engine.Configure(ForEngine(_cfg)); return null;
             case "configure":
             {
                 var old = _cfg; _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _direct?.Configure(ForEngine(_cfg)); _saveIn = 4;

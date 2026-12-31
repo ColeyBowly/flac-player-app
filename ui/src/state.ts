@@ -18,6 +18,7 @@ export interface Playlist { id: string; name: string; tracks: number[] }
 export interface EngineCfg {
   deviceId: string | null; mode: 'Exclusive' | 'Shared'; bufferMs: number; volumeDb: number; eqEnabled: boolean; eqBandsDb: number[];
   preampDb: number; replayGain: 'Off' | 'Track' | 'Album'; releaseOnPause: boolean;
+  songChange: 'Off' | 'Blend' | 'OnBeat'; blendSeconds: number;
 }
 export interface VisPrefs { id: string; gain: number; fall: number; bars: number; detail: number; milkSecs: number; milkPreset: string; fps: number }
 /** level 0 to 3. speed stretches how long notes are in view. shift is how late the sound is, and video how late the picture is, in milliseconds. camera runs from 0, low, to 1, high. */
@@ -45,7 +46,7 @@ export const shuffle = signal(false);
 export const repeat = signal<'off' | 'all' | 'one'>('off');
 export const status = signal<Status>({ state: 'Stopped', positionSec: 0, durationSec: 0, underruns: 0, clippedSamples: 0, signal: null });
 export const devices = signal<{ id: string; name: string; isDefault: boolean }[]>([]);
-export const engine = signal<EngineCfg>({ deviceId: null, mode: 'Exclusive', bufferMs: 100, volumeDb: -20, eqEnabled: false, eqBandsDb: Array(10).fill(0), preampDb: 0, replayGain: 'Off', releaseOnPause: true });
+export const engine = signal<EngineCfg>({ deviceId: null, mode: 'Exclusive', bufferMs: 100, volumeDb: -20, eqEnabled: false, eqBandsDb: Array(10).fill(0), preampDb: 0, replayGain: 'Off', releaseOnPause: true, songChange: 'Off', blendSeconds: 6 });
 export const prefs = signal<Prefs>(defaultPrefs);
 export const side = signal<Side>('queue');
 export const view = signal<View>({ kind: 'albums' });

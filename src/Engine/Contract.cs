@@ -5,6 +5,7 @@ namespace Faceplate.Engine;
 public enum OutputMode { Exclusive, Shared }
 public enum PlayState { Stopped, Playing, Paused }
 public enum ReplayGainMode { Off, Track, Album }
+public enum SongChange { Off, Blend, OnBeat }
 
 public sealed record OutputDevice(string Id, string Name, bool IsDefault);
 
@@ -14,6 +15,8 @@ public sealed record TrackSource(string Id, string Path, double? TrackGainDb = n
 {
     /// <summary>Set to play sound as it arrives from another program instead of a file.</summary>
     public ILiveSource? Live { get; init; }
+    /// <summary>The queue has identified this as the next track of the same album.</summary>
+    public bool Gapless { get; init; }
 }
 
 /// <summary>Stereo sound arriving in real time. Read never blocks and returns the frames copied, 0 when none are waiting.</summary>
@@ -34,6 +37,8 @@ public sealed record EngineSettings
     public ReplayGainMode ReplayGain { get; init; } = ReplayGainMode.Off;
     /// <summary>Close an exclusive device shortly after pausing so other programs get their sound back.</summary>
     public bool ReleaseOnPause { get; init; } = true;
+    public SongChange SongChange { get; init; }
+    public int BlendSeconds { get; init; } = 6;
 }
 
 public sealed record AudioFormat(int SampleRate, int BitDepth, int Channels, bool IsFloat = false);

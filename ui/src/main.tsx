@@ -29,6 +29,11 @@ function Title() {
 function App() {
   const [drag, setDrag] = useState(false);
   useEffect(() => {
+    if (!game.value) return;
+    act('inGame', { on: true });
+    return () => { act('inGame', { on: false }); };
+  }, [!!game.value]);
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement, typing = el.matches('input:not([type=range]):not([type=checkbox]),select,textarea'), k = e.key;
       if (e.ctrlKey && k.toLowerCase() === 'f') { e.preventDefault(); const s = document.getElementById('search') as HTMLInputElement; s?.focus(); s?.select(); return; }
