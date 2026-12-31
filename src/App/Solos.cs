@@ -25,6 +25,20 @@ sealed class Solos(string models) : IDisposable
     public Heard Hear(float[] pcm, int rate, double from, double to, CancellationToken stop)
     {
         from = Math.Max(0, from); var a = Math.Min(pcm.Length / 2, (int)(from * rate)); var b = Math.Clamp((int)(to * rate), a, pcm.Length / 2); var x = Chart.Mono(NoteMaker.Resample(pcm[(a * 2)..(b * 2)], rate, Rate));
+        return Hear(x, (double)a / rate, stop);
+    }
+    /// <summary>
+    /// The same for a whole song, but only what differs between left and right. Rock guitars are recorded wide, while the voice, bass and drums are in the middle and vanish.
+    /// Null if the song is as good as mono.
+    /// </summary>
+    public Heard? Sides(float[] pcm, int rate, CancellationToken stop)
+    {
+        var s = NoteMaker.Resample(pcm, rate, Rate); var x = new float[s.Length / 2]; double wide = 0, all = 0;
+        for (var i = 0; i < x.Length; i++) { float l = s[i * 2], r = s[i * 2 + 1]; x[i] = (l - r) * .5f; wide += x[i] * x[i]; all += l * l + r * r; }
+        return wide > .002 * all ? Hear(x, 0, stop) : null;
+    }
+    Heard Hear(float[] x, double from, CancellationToken stop)
+    {
         int lead = Spare / 2 * Hop, step = Length - Spare * Hop, n = x.Length / Hop + Frames; var starts = new float[n][]; var sounds = new float[n][]; for (var i = 0; i < n; i++) { starts[i] = new float[Keys]; sounds[i] = new float[Keys]; }
         lock (_gate)
         {
@@ -38,7 +52,7 @@ sealed class Solos(string models) : IDisposable
                 for (var f = 0; f < Frames - Spare && first + f < n; f++) { var o = (f + Spare / 2) * Keys; s.Slice(o, Keys).CopyTo(starts[first + f]); h.Slice(o, Keys).CopyTo(sounds[first + f]); }
             }
         }
-        return new((double)a / rate, starts, sounds);
+        return new(from, starts, sounds);
     }
     static InferenceSession Load(string path) { using var o = new SessionOptions { IntraOpNumThreads = 2, InterOpNumThreads = 1 }; o.AddSessionConfigEntry("session.intra_op.allow_spinning", "0"); return new(path, o); }
 
