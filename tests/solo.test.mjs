@@ -1,15 +1,8 @@
 // node --test tests/solo.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-
-// The rules live beside the drawing code, so only the rules are loaded here.
-const source = readFileSync(new URL('../ui/src/highway.ts', import.meta.url), 'utf8').split(/\r?\nconst LINE = /)[0].replace(/^import .*$/gm, '').replaceAll(/: RGB\[\]/g, '');
-const folder = mkdtempSync(join(tmpdir(), 'faceplate-')), file = join(folder, 'rules.mts'); writeFileSync(file, source.replace('constructor(flat: number[], readonly lanes: number, readonly strum: boolean, chart: Chart, open = strum) {', 'lanes: number; strum: boolean;\n  constructor(flat: number[], lanes: number, strum: boolean, chart: Chart, open = strum) { this.lanes = lanes; this.strum = strum;'));
-const { Round } = await import(pathToFileURL(file)); test.after(() => rmSync(folder, { recursive: true }));
+import { Round, clean } from './rules.mjs';
+test.after(clean);
 
 const flat = Array.from({ length: 40 }, (_, i) => [1 + i * .25, 1 << i % 5, 0]).flat();
 const chart = { bpm: 120, bar: 0, beats: Array.from({ length: 30 }, (_, i) => i * .5), levels: [], stars: [1, 2], solos: [3, 7] };

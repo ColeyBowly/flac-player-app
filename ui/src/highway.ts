@@ -26,6 +26,12 @@ export class Round {
   /** Power fills by finishing runs of glowing notes, and doubles the score while it burns down. */
   power = 0; burning = false; private phrases: { left: number; lost: boolean }[] = []; private was = 0; private beat: number;
   solos: Solo[] = [];
+  /** Called when the part should go quiet: a note went by, a strum hit nothing, or a held note was let go. */
+  onQuiet = (_why: 'miss' | 'stray' | 'release') => {};
+  /** In a battle a finished run of glowing notes earns an attack in place of power. */
+  onEarn: (() => void) | null = null;
+  /** How many taps each snapped string still needs. Nothing can be played on one until then. */
+  broken = [0, 0, 0, 0, 0]; onMend = (_lane: number) => {};
   private changed = -9; private struck = -9; private slurred = -9; private strumAt = -1;
   constructor(flat: number[], readonly lanes: number, readonly strum: boolean, chart: Chart, open = strum) {
     this.notes = []; for (let i = 0; i + 2 < flat.length; i += 3) this.notes.push({ at: flat[i], lanes: flat[i + 1] & OPEN ? (open ? OPEN : 1) : flat[i + 1] & 31, held: flat[i + 2], slur: strum && (flat[i + 1] & SLUR) > 0, phrase: -1, got: 0, end: 0, gone: false, last: 0 });
@@ -53,7 +59,7 @@ export class Round {
     const off = t - n.at, sharp = Math.abs(off) <= SHARP; if (!n.got && !slur) this.early.push(off); n.got |= lanes; this.struck = t; this.strumAt = -1; if (slur) this.slurred = t;
     if (n.got === n.lanes) {
       this.streak++; this.best = Math.max(this.best, this.streak); this.hit++; const solo = this.inSolo(n); if (solo) solo.got++; if (n.held) { n.end = n.at + n.held; n.last = t; }
-      if (n.phrase >= 0) { const p = this.phrases[n.phrase]; if (--p.left === 0 && !p.lost) { this.power = Math.min(1, this.power + .25); this.onPower(false); } }
+      if (n.phrase >= 0) { const p = this.phrases[n.phrase]; if (--p.left === 0 && !p.lost && this.onEarn) this.onEarn(); else if (p.left === 0 && !p.lost) { this.power = Math.min(1, this.power + .25); this.onPower(false); } }
     }
     this.score += (sharp ? 100 : 60) * bits(lanes) * this.times; this.say(sharp ? 'Perfect' : off < 0 ? 'Early' : 'Late', t);
     if (lanes === OPEN) this.onHit(-1, sharp); for (let l = 0; l < 5; l++) if (lanes >> l & 1) this.onHit(l, sharp);
@@ -63,7 +69,7 @@ export class Round {
   /** A single note only needs its own fret to be the highest one held. A chord needs exactly its own, and an open note none at all. */
   private fits(n: Note) { const d = this.down; if (n.lanes === OPEN) return d === 0; return n.lanes === d || bits(n.lanes) === 1 && d >= n.lanes && d < n.lanes * 2; }
   press(lane: number, t: number) {
-    if (lane >= this.lanes) return; this.held[lane] = true; if (this.strum) return this.fretted(t);
+    if (lane >= this.lanes) return; if (this.broken[lane]) { if (--this.broken[lane] === 0) this.onMend(lane); return; } this.held[lane] = true; if (this.strum) return this.fretted(t);
     for (const n of this.open(t)) if ((n.lanes & ~n.got) >> lane & 1) return this.take(n, 1 << lane, t);
     this.stray(t);
   }
@@ -80,9 +86,9 @@ export class Round {
     if (this.strumAt >= 0) this.stray(t); this.strumAt = t;
   }
   /** Sets the power off, from half full. */
-  ignite() { if (this.burning || this.power < .5) return; this.burning = true; this.onPower(true); }
+  ignite() { if (this.onEarn || this.burning || this.power < .5) return; this.burning = true; this.onPower(true); }
   /** Playing where nothing was asked for ends a streak, but tapping along in a gap costs nothing. */
-  private stray(t: number) { for (let i = this.first; i < this.notes.length && this.notes[i].at < t + .45; i++) if (!this.notes[i].gone && this.notes[i].at > t - .3) { this.drop(); this.lose(t); this.say('Miss', t); return; } }
+  private stray(t: number) { for (let i = this.first; i < this.notes.length && this.notes[i].at < t + .45; i++) if (!this.notes[i].gone && this.notes[i].at > t - .3) { this.drop(); this.lose(t); this.say('Miss', t); this.onQuiet('stray'); return; } }
   private lose(t: number) { const n = this.notes.find(n => n.phrase >= 0 && n.got !== n.lanes && !n.gone && n.at > t - WINDOW); if (n && n.at < t + .2) this.phrases[n.phrase].lost = true; }
   update(t: number, auto: boolean, whammy = false) {
     const dt = Math.max(0, Math.min(.1, t - this.was)); this.was = t;
@@ -91,12 +97,12 @@ export class Round {
     for (let i = this.first; i < this.notes.length; i++) {
       const n = this.notes[i]; if (n.at > t) break;
       if (auto && !n.got && !n.gone) this.take(n, n.lanes, n.at);
-      if (n.got !== n.lanes && !n.gone && t > n.at + WINDOW) { n.gone = true; this.missed++; const solo = this.inSolo(n); if (solo) solo.lost++; if (n.phrase >= 0) this.phrases[n.phrase].lost = true; this.drop(); this.say('Miss', t); }
+      if (n.got !== n.lanes && !n.gone && t > n.at + WINDOW) { n.gone = true; this.missed++; const solo = this.inSolo(n); if (solo) solo.lost++; if (n.phrase >= 0) this.phrases[n.phrase].lost = true; this.drop(); this.say('Miss', t); this.onQuiet('miss'); }
       if (n.end) {
         let on = auto; if (!on) { on = true; for (let l = 0; l < 5; l++) if (n.lanes >> l & 1 && !this.held[l]) on = false; }
         const to = Math.min(t, n.end); if (on && to > n.last) { this.score += (to - n.last) * 100 * this.times; if (whammy && this.glows(n)) this.power = Math.min(1, this.power + (to - n.last) / (this.beat * 24)); n.last = to; }
         // Letting go a touch early still counts as the whole note.
-        if (!on && n.end - t < .15) { this.score += Math.max(0, n.end - n.last) * 100 * this.times; n.end = 0; } else if (!on || t >= n.end) n.end = 0;
+        if (!on && n.end - t < .15) { this.score += Math.max(0, n.end - n.last) * 100 * this.times; n.end = 0; } else if (!on || t >= n.end) { if (!on) this.onQuiet('release'); n.end = 0; }
       }
       if (i === this.first && t > n.at + n.held + .6) this.first++;
     }
@@ -116,6 +122,10 @@ export class Round {
     for (const p of this.phrases) { p.left = 0; p.lost = false; }
     for (const n of this.notes) if (n.phrase >= 0) { const p = this.phrases[n.phrase]; if (n.got !== n.lanes) p.left++; if (n.gone) p.lost = true; }
   }
+  /** Turns the single notes of a stretch into pairs. */
+  double(from: number, to: number) { for (const n of this.notes) if (n.at >= from && n.at < to && !n.got && !n.gone && n.lanes !== OPEN && bits(n.lanes) === 1) { const up = n.lanes << 1; n.lanes |= up < 1 << this.lanes ? up : n.lanes >> 1; n.slur = false; } }
+  /** Snaps the string that is needed soonest. */
+  snap(t: number) { const n = this.notes.find(n => n.at > t + .6 && n.lanes !== OPEN); if (!n) return; const lane = 31 - Math.clz32(n.lanes); this.broken[lane] = 6; this.held[lane] = false; }
   /** Notes worth drawing at this moment. */
   *near(t: number, ahead: number) { for (let i = this.first; i < this.notes.length && this.notes[i].at < t + ahead; i++) yield this.notes[i]; }
 }
@@ -167,6 +177,8 @@ function surface(style: number, dark: RGB, light: RGB) {
 
 export class Neck {
   gem = 0; road = 0;
+  /** What a battle does to the neck. */
+  trouble = { shake: false, dark: false };
   private accent(l: number, x: number, y: number, z: number) {
     const g = this.g;
     g.save(); g.translate(x, y - .16 * z * this.squash); g.scale(z, z * this.squash);
@@ -212,7 +224,7 @@ export class Neck {
   private strip(a: number, b: number, d0: number, d1: number, lanes: number) { const g = this.g; g.beginPath(); g.moveTo(this.x(a, d0, lanes), this.y(d0)); g.lineTo(this.x(b, d0, lanes), this.y(d0)); g.lineTo(this.x(b, d1, lanes), this.y(d1)); g.lineTo(this.x(a, d1, lanes), this.y(d1)); g.closePath(); }
   draw(t: number, dt: number, r: Round, chart: Chart, ahead: number, p: Palette, beat: number, keys: string[] | null, flip = false, height = .3) {
     const c = this.c, g = this.g, ratio = Math.min(2, devicePixelRatio || 1), W = Math.max(2, Math.round(c.clientWidth * ratio)), H = Math.max(2, Math.round(c.clientHeight * ratio)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } this.W = W; this.H = H; this.flip = flip; this.aim(height); const round = this.squash;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.imageSmoothingQuality = 'medium'; this.shake *= Math.exp(-dt * 9); if (this.shake > .02) g.translate(Math.sin(t * 90) * this.shake * H * .006, 0);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.imageSmoothingQuality = 'medium'; this.shake *= Math.exp(-dt * 9); if (this.shake > .02) g.translate(Math.sin(t * 90) * this.shake * H * .006, 0); const jolt = this.trouble.shake, dark_ = this.trouble.dark; if (jolt && !matchMedia('(prefers-reduced-motion: reduce)').matches) g.translate(Math.sin(t * 61) * H * .011, Math.sin(t * 47) * H * .006);
     const n = r.lanes, hot = r.base === 4 || r.burning, dark = p.light ? mix(p.glow, [18, 18, 18], .55) : mix(mix(p.glass, p.glow, .1), [0, 0, 0], .4), glowing: RGB = p.light ? [225, 232, 215] : p.glow, edge: RGB = r.burning ? POWER : hot ? (p.light ? [255, 150, 90] as RGB : p.hot) : glowing, near = -.19, u = H / 900, key = this.road + ':' + dark.join() + glowing.join();
     if (!this.face || this.faceOf !== key) { this.face = surface(this.road, dark, glowing); this.faceOf = key; }
     // The neck goes by in thin slices, each the width it has at that distance.
@@ -235,13 +247,14 @@ export class Neck {
       for (let l = 0; l < n; l++) if (q.lanes >> l & 1) { const col: RGB = q.gone ? [90, 94, 100] : r.glows(q) ? mix(COLORS[l], POWER, .55) : COLORS[l]; this.strip(l + .35, l + .65, d0, d1, n); g.fillStyle = css(mix(col, [0, 0, 0], .6), .95); g.fill(); this.strip(l + .4, l + .6, d0, d1, n); g.fillStyle = css(on ? mix(col, [255, 255, 255], .3 + .3 * beat) : col, .95); g.fill(); this.strip(l + .46, l + .5, d0, d1, n); g.fillStyle = 'rgba(255,255,255,.4)'; g.fill();
         if (on) { this.flash[l] = Math.max(this.flash[l], .55); if (!this.flames.some(f => f.lane === l && f.age < LIFE * .42)) this.flames.push({ lane: l, age: LIFE * .12, size: .62, flip: Math.random() < .5 ? -1 : 1 }); } } }
     for (let l = 0; l < n; l++) { const x = this.x(l + .5, 0, n), y = this.y(0), press = r.held[l] || this.flash[l] > .4; g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(x, y + size * .12, size * 1.12, size * .84 * round, 0, 0, 6.2832); g.fill(); this.piece(press ? KIND.down : KIND.up, l, x, y, size);
-      if (!press && keys) { g.font = `720 ${size * .52}px 'Archivo Variable',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(keys[flip ? n - 1 - l : l], x, y - size * .25 * round, size * .85); } }
-    for (const q of list) { const d = (q.at - t) / ahead; if (d < near || q.got === q.lanes) continue; const s = this.s(d), z = size * s, y = this.y(d), star = r.glows(q); g.globalAlpha = Math.min(1, (1 - d) * 7) * (q.gone ? Math.max(0, 1 + d * 5) : 1);
+      if (r.broken[l]) { g.strokeStyle = '#ff4b38'; g.lineWidth = size * .16; g.lineCap = 'round'; for (const k of [-1, 1]) { g.beginPath(); g.moveTo(x - size * .55, y - size * .5 * round * k); g.lineTo(x + size * .55, y + size * .5 * round * k); g.stroke(); } g.font = `780 ${size * .8}px 'Archivo Variable',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = size * .16; g.strokeStyle = '#000c'; g.fillStyle = '#fff'; const taps = 'Tap ' + r.broken[l]; g.strokeText(taps, x, y - size * 1.5); g.fillText(taps, x, y - size * 1.5); }
+      else if (!press && keys) { g.font = `720 ${size * .52}px 'Archivo Variable',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(keys[flip ? n - 1 - l : l], x, y - size * .25 * round, size * .85); } }
+    for (const q of list) { const d = (q.at - t) / ahead; if (d < near || q.got === q.lanes) continue; const s = this.s(d), z = size * s, y = this.y(d), star = r.glows(q); g.globalAlpha = Math.min(1, (1 - d) * 7) * (q.gone ? Math.max(0, 1 + d * 5) : 1) * (jolt && Math.sin(t * 23 + q.at * 40) > .1 ? .3 : 1) * (dark_ ? Math.max(0, Math.min(1, (.4 - d) * 7)) : 1);
       if (q.lanes === OPEN) this.open(d, z, n, q.gone ? [96, 100, 106] : star ? POWER : OPENED, q.slur);
       for (let l = 0; l < n; l++) if ((q.lanes & ~q.got) >> l & 1) { const x = this.x(l + .5, d, n), a = g.globalAlpha; g.fillStyle = 'rgba(0,0,0,.5)'; g.beginPath(); g.ellipse(x, y + z * .1, z * (star ? .82 : 1.05), z * (star ? .6 : .78) * round, 0, 0, 6.2832); g.fill();
         if (!q.gone && star) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = a * (.55 + .45 * beat); g.drawImage(this.halo, x - z * 1.9, y - z * 1.5 * round, z * 3.8, z * 2.9 * round); g.globalAlpha = a; g.globalCompositeOperation = 'source-over'; }
         if (this.gem && !q.gone && !star) { this.accent(l, x, y, z); this.piece(q.slur ? KIND.slur : KIND.gem, l, x, y, z * .8); }
-        else if (q.gone) this.piece(KIND.dull, 0, x, y, z); else this.piece(star ? (q.slur ? KIND.starSlur : KIND.star) : q.slur ? KIND.slur : KIND.gem, l, x, y, z); } g.globalAlpha = 1; }
+        else if (q.gone || r.broken[l]) this.piece(KIND.dull, 0, x, y, z); else this.piece(star ? (q.slur ? KIND.starSlur : KIND.star) : q.slur ? KIND.slur : KIND.gem, l, x, y, z); } g.globalAlpha = 1; }
     // Light on top.
     g.globalCompositeOperation = 'lighter';
     if ((this.wave *= Math.exp(-dt * 8)) > .02) { this.strip(0, n, -.06, .16, n); const f = g.createLinearGradient(0, this.y(.16), 0, this.y(0)); f.addColorStop(0, css(OPENED, 0)); f.addColorStop(1, css(OPENED, this.wave * .8)); g.fillStyle = f; g.fill(); }

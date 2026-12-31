@@ -28,7 +28,7 @@ sealed partial class MainForm : Form
     StreamNow? _lastListen;
     bool _gaming;
     readonly Career _career = new();
-    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes"), solos: new(Path.Combine(AppContext.BaseDirectory, "models"))); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk; readonly Discord _discord = new();
+    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly GameSound _sound; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes"), solos: new(Path.Combine(AppContext.BaseDirectory, "models"))); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk; readonly Discord _discord = new();
 
     public MainForm(string[] args)
     {
@@ -39,7 +39,7 @@ sealed partial class MainForm : Form
         // The first run starts quiet: direct output bypasses the Windows volume, so full scale could be very loud.
         // Direct is something to choose, because it silences every other program on the device.
         _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20, Mode = OutputMode.Shared };
-        _streams = [new(this, StreamSite.Spotify), new(this, StreamSite.Apple)]; _stream = _streams[0]; foreach (var s in _streams) s.Changed += () => StreamChanged(s); var models = Path.Combine(AppContext.BaseDirectory, "models"); _chart = new(_files, new(models), _notes); _voice = new(models, _files);
+        _streams = [new(this, StreamSite.Spotify), new(this, StreamSite.Apple)]; _stream = _streams[0]; foreach (var s in _streams) s.Changed += () => StreamChanged(s); var models = Path.Combine(AppContext.BaseDirectory, "models"); _chart = new(_files, new(models), _notes); _sound = new(_files, new(models), Path.Combine(AppContext.BaseDirectory, "sounds"), new()); _voice = new(models, _files);
         _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id], () => _library.Tracks);
         var session = Store.Load<SessionFile>("session.json");
         _library.PruneLoose(t => session.Ids.Contains(t.Id) || _lists.Playlists.Any(p => p.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase)));
@@ -67,7 +67,7 @@ sealed partial class MainForm : Form
     bool _inGame;
     /// <summary>The preamp belongs to the equalizer, so switching that off must leave the signal untouched.</summary>
     EngineSettings ForEngine(EngineSettings s) => s with { ReleaseOnPause = s.ReleaseOnPause || _park != null, // Spotify and files take turns with the device
-        SongChange = _inGame ? SongChange.Off : s.SongChange,
+        SongChange = _inGame ? SongChange.Off : s.SongChange, BufferMs = _inGame ? Math.Min(s.BufferMs, 40) : s.BufferMs, // a part has to go quiet soon after a miss
         VolumeDb = s.VolumeDb <= -100 ? double.NegativeInfinity : s.VolumeDb, PreampDb = s.EqEnabled ? s.PreampDb : 0 };
     void Ui(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }
 
@@ -231,7 +231,12 @@ sealed partial class MainForm : Form
             case "updateCheck": LookForUpdate(true); return null;
             case "updateNow": if (!Updates.IsInstalled) { OpenWeb($"https://github.com/{Updates.Project}/releases/latest"); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
             case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; SetDesk(); _desk?.Send("prefs", _settings.Prefs); return null;
-            case "inGame": _inGame = Bool("on"); _engine.Configure(ForEngine(_cfg)); return null;
+            case "inGame": _inGame = Bool("on"); _engine.Configure(ForEngine(_cfg)); _engine.Game = _inGame ? _sound.Audio : null; if (_inGame) _ = _sound.Load(); else _sound.Stop(); return null;
+            case "gameSound" when _inGame: { var t = Find(); var spans = a.GetProperty("chorus").Deserialize<double[][]>(Store.Json)!; if (t.Dur <= Chart.Longest) _sound.Prepare(t.Path, Enum.Parse<Chart.Part>(Str("part"), true), [.. spans.Where(s => s is [>= 0, _] && s[1] > s[0] && s[1] - s[0] < 120).Take(12).Select(s => (s[0], s[1]))], v => { if (v >= 1) Ui(() => Send("gameSound", t.Id)); }); return null; }
+            case "gameSoundOff": _sound.Stop(); return null;
+            case "gameCut": _sound.Audio.Cut = Bool("on") ? 1 : 0; return null;
+            case "gameCrowd": _sound.Audio.Roar = (float)a.GetProperty("roar").GetDouble(); _sound.Audio.Sing = (float)a.GetProperty("sing").GetDouble(); return null;
+            case "gameShout": _sound.Shout(Str("name"), (float)Math.Clamp(a.GetProperty("gain").GetDouble(), 0, 1)); return null;
             case "outline" when _inGame:
             {
                 var t = Find();
@@ -318,6 +323,7 @@ sealed partial class MainForm : Form
             }
             case "report": { var said = Str("said"); var details = Str("details"); if (Str("to") == "github") OpenWeb(BugReport.Link(Updates.Project, said, details)); else Clipboard.SetText(BugReport.Whole(said, details)); return true; }
             case "autochartSite": OpenWeb("https://github.com/dvar0/autochart"); return null;
+            case "chartKept": return _chart.Kept(Find(), Enum.Parse<Chart.Part>(Str("part"), true), Math.Clamp(Int("level"), 0, 3));
             case "chart": { var t = Find(); var shown = -1; return await _chart.Json(t, Enum.Parse<Chart.Part>(Str("part"), true), Math.Clamp(Int("level"), 0, 3), v => { var now = (int)(v * 50); if (now != shown) { shown = now; Ui(() => Send("splitting", new { id = t.Id, v })); } }, _closing.Token); }
             case "waveform": return await Waveform(Find());
             case "verify": { var t = Find(); return await Task.Run(() => _files.Verify(t.Path, _closing.Token)); }

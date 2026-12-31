@@ -2,7 +2,7 @@
 import type { Chart } from './highway';
 import type { Track, Part } from './state';
 
-export const VERSION = 1;
+export const VERSION = 2;
 const alphabet = '234679ACDEFHJKMNPQRTUVWXY';
 export const cleanCode = (s: string) => s.toUpperCase().replace(/[-–\s]/g, '');
 export const validCode = (s: string) => s.length === 15 && [...s].every(c => alphabet.includes(c));
@@ -75,7 +75,8 @@ export function offset(host: number[], guest: number[]) {
 }
 
 export type PickNotes = { part: Part; level: number };
-type Score = { score: number; streak: number; times: number };
+/** health is only used in a battle, in thousandths. */
+type Score = { score: number; streak: number; times: number; health: number };
 type Message =
   | { k: 'hello'; host: boolean; name: string; version: number }
   | { k: 'library'; hashes: string[] }
@@ -89,7 +90,9 @@ type Message =
     | { k: 'pick'; choice: PickNotes }
     | { k: 'notes'; choice: PickNotes; chart: Chart | null }
     | { k: 'ready' | 'pause' | 'resume' | 'rematch' | 'next' }
-    | { k: 'start'; at: number; from: number }
+    | { k: 'mode'; battle: boolean }
+    | { k: 'attack'; kind: number }
+    | { k: 'start'; at: number; from: number; battle: boolean }
     | { k: 'score' | 'end'; value: Score }
   ));
 const maxBytes = 512 * 1024;
@@ -101,10 +104,11 @@ const list = (x: unknown, max: number): x is number[] => Array.isArray(x) && x.l
 const ordered = (x: number[], max: number) => x.every((v, i) => number(v, 0, max) && (!i || v >= x[i - 1]));
 
 export function validChart(c: any, level: number, duration: number) {
-  if (!object(c, 'bar,bars,beats,bpm,levels,made,stars') || !number(c.bpm, 10, 500) || typeof c.made !== 'boolean' ||
+  if (!object(c, 'bar,bars,beats,bpm,levels,made,solos,stars') || !number(c.bpm, 10, 500) || typeof c.made !== 'boolean' ||
       !list(c.beats, 7500) || !ordered(c.beats, duration + 3) || !int(c.bar, Math.min(32, c.beats.length)) ||
       !list(c.bars, 3000) || !ordered(c.bars, c.beats.length - 1) || !c.bars.every(Number.isInteger) ||
       !list(c.stars, 600) || c.stars.length % 2 || !ordered(c.stars, duration + 3) ||
+      !list(c.solos, 60) || c.solos.length % 2 || !ordered(c.solos, duration + 3) ||
       !Array.isArray(c.levels) || c.levels.length !== 4 || c.levels.some((x: unknown, i: number) => i !== level && x !== null)) return false;
   const l = c.levels[level], mask = (1 << [3, 4, 5, 5][level]) - 1;
   if (!list(l, 36000) || l.length < (c.made ? 30 : 60) || l.length % 3) return false;
@@ -123,7 +127,7 @@ export function shiftChart(c: Chart, level: number, seconds: number, duration: n
     if (t >= 0 && t < duration) notes.push(t, l[i + 1], Math.min(duration - t, l[i + 2]));
   }
   const levels = [0, 1, 2, 3].map(i => i === level ? notes : null);
-  const shifted = { ...c, levels, beats: c.beats.map(t => t + seconds), stars: c.stars?.map(t => t + seconds) };
+  const shifted = { ...c, levels, beats: c.beats.map(t => t + seconds), stars: c.stars?.map(t => t + seconds), solos: c.solos?.map(t => t + seconds) };
   return notes.length >= (c.made ? 30 : 60) ? shifted : null;
 }
 
@@ -149,9 +153,11 @@ export function decode(raw: unknown): Message | null {
     case 'notes': return keys('chart,choice,k,round') && choice(m.choice) && (m.chart === null || validChart(m.chart, m.choice.level, 900)) ? m : null;
     case 'score': case 'end': {
       const v = m.value;
-      return keys('k,round,value') && object(v, 'score,streak,times') && int(v.score, 1e9) && int(v.streak, 100000) && int(v.times, 8, 1) ? m : null;
+      return keys('k,round,value') && object(v, 'health,score,streak,times') && int(v.health, 1000) && int(v.score, 1e9) && int(v.streak, 100000) && int(v.times, 8, 1) ? m : null;
     }
-    case 'start': return keys('at,from,k,round') && number(m.at, 0, 1e12) && number(m.from, 0, 900) ? m : null;
+    case 'mode': return keys('battle,k,round') && typeof m.battle === 'boolean' ? m : null;
+    case 'attack': return keys('k,kind,round') && int(m.kind, 5) ? m : null;
+    case 'start': return keys('at,battle,from,k,round') && typeof m.battle === 'boolean' && number(m.at, 0, 1e12) && number(m.from, 0, 900) ? m : null;
     case 'ready': case 'pause': case 'resume': case 'rematch': case 'next': return keys('k,round') ? m : null;
     default: return null;
   }
@@ -190,19 +196,19 @@ type Hooks = {
   refresh(): void; outline(id: number): Promise<number[] | undefined>;
   notes(id: number, pick: PickNotes): Promise<Chart | null>;
   start(at: number, from: number, resume: boolean): void; pause(): void; lobby(): void;
-  position(): number; score(): Score;
+  position(): number; score(): Score; attack(kind: number): void;
 };
 const problems = {
   missing: 'Player 2 needs a local copy of this song. Pick another song you both have.',
   different: 'These recordings differ. Pick another song you both have.',
   unreadable: 'One copy could not be read. Pick another song.'
 };
-const blank = (): Score => ({ score: 0, streak: 0, times: 1 });
+const blank = (): Score => ({ score: 0, streak: 0, times: 1, health: 600 });
 export class Duet {
   host: boolean; code: string; name: string; pick: PickNotes; songs: Track[]; track: Track;
   phase: Phase = 'waiting'; friend = ''; theirs?: PickNotes; ready = false; otherReady = false;
   song?: Song; common?: Track[]; problem = ''; message = ''; pausedBy = ''; different = 0;
-  chart: Chart | null = null; other = blank(); ended = false; mine = blank();
+  chart: Chart | null = null; other = blank(); ended = false; mine = blank(); battle = false;
   private hooks: Hooks; private link?: Link; private round = 0; private aligned = false;
   private requested = false; private remoteOutline?: number[];
   private checking = false; private busy = false; private pending = new Map<boolean, PickNotes>();
@@ -330,18 +336,21 @@ export class Duet {
       const chart = raw && raw.levels[l] && raw.levels[l]!.length >= (raw.made ? 30 : 60) ? raw : null;
       if (other) {
         // Only send the chosen level. Never forward the original bridge object.
-        const c = chart && { bpm: chart.bpm, bar: chart.bar, beats: chart.beats, bars: chart.bars ?? [], stars: chart.stars ?? [],
+        const c = chart && { bpm: chart.bpm, bar: chart.bar, beats: chart.beats, bars: chart.bars ?? [], stars: chart.stars ?? [], solos: chart.solos ?? [],
           made: !!chart.made, levels: [0, 1, 2, 3].map(i => i === l ? chart.levels[l] : null) };
         const safe = c && validChart(c, l, this.track.dur) && JSON.stringify(c).length < maxBytes - 512;
         this.send({ k: 'notes', round, choice, chart: safe ? c : null });
       } else {
-        this.chart = chart && { ...chart, solos: undefined }; // A friend on an older copy has no bonus for solos, so nobody gets one.
+        this.chart = chart;
         this.message = chart ? '' : 'Not enough notes. Try another instrument or level.';
         this.update();
       }
     }
     this.busy = false;
   }
+  /** The host picks between a duet and a battle. The start says it again, so both sides always play the same thing. */
+  fight(on: boolean) { if (!this.host || this.phase !== 'setup' || this.ready) return; this.battle = on; this.send({ k: 'mode', round: this.round, battle: on }); this.update(); }
+  attack(kind: number) { if (this.phase === 'playing' && !this.ended) this.send({ k: 'attack', round: this.round, kind }); }
   markReady() {
     if (!this.chart || this.problem || this.ready || this.phase !== 'setup') return;
     this.ready = true; this.send({ k: 'ready', round: this.round }); this.sync(); this.update();
@@ -358,7 +367,7 @@ export class Duet {
   private schedule() {
     const resume = this.phase === 'paused', from = resume ? Math.max(0, this.hooks.position()) : 0;
     const at = performance.now() + (resume && from > 0 ? 1800 : 3500);
-    this.send({ k: 'start', round: this.round, at: at + this.skew, from });
+    this.send({ k: 'start', round: this.round, at: at + this.skew, from, battle: this.battle });
     this.start(at, from);
   }
   private start(at: number, from: number) {
@@ -457,8 +466,10 @@ export class Duet {
     if (m.k === 'start' && !this.host && (this.phase === 'sync' || this.phase === 'paused')) {
       if (m.at < now || m.at > now + 5000 || (this.phase === 'sync' ? m.from !== 0 : Math.abs(m.from + this.different - this.hooks.position()) > 4))
         return this.close('Could not line up the starts. Try making a new room.');
-      this.start(m.at, m.from);
+      this.battle = m.battle; this.start(m.at, m.from);
     }
+    if (m.k === 'mode' && !this.host && this.phase === 'setup') this.battle = m.battle;
+    if (m.k === 'attack' && this.battle && ['playing', 'paused', 'countdown'].includes(this.phase)) this.hooks.attack(m.kind);
     if (m.k === 'pause' && !this.ended) this.pause(true);
     if (m.k === 'resume' && this.host) this.resume();
     if ((m.k === 'score' || m.k === 'end') && !this.ended && ['playing', 'paused', 'countdown', 'done'].includes(this.phase)) {

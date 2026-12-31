@@ -15,6 +15,7 @@ public sealed class PlayerEngine : IPlayerEngine
     volatile OutputDevice[] devices = [];
     volatile EngineStatus snapshot = new(PlayState.Stopped, null, 0, 0, null, 0, 0);
     volatile Renderer? renderer;
+    volatile GameAudio? game;
     int disposed;
 
     // Everything below is owned by the decoder/control thread, except the
@@ -68,6 +69,8 @@ public sealed class PlayerEngine : IPlayerEngine
         commands.Enqueue(command);
         try { wake.Set(); } catch (ObjectDisposedException) { }
     }
+    /// <summary>What the game changes about the song while it plays, or null.</summary>
+    public GameAudio? Game { set { game = value; if (renderer is { } r) r.Game = value; } }
     public void Configure(EngineSettings settings) => Send(new(Op.Configure, Settings: Copy(settings)));
     public void Play(TrackSource track, double startSec = 0) => Send(new(Op.Play, track, startSec));
     public void SetNext(TrackSource? next) => Send(new(Op.Next, next));
@@ -271,7 +274,7 @@ public sealed class PlayerEngine : IPlayerEngine
             feeding = new Feed(source, decoder, start, settings, sink, converter?.Half ?? 0);
             if (mix == null) position = (double)feeding.First / input.SampleRate;
             else feeding.Next = queued = Successor(feeding, mix.To, mix);
-            renderer = new Renderer(feeding, sink, converter, fadeIn);
+            renderer = new Renderer(feeding, sink, converter, fadeIn) { Game = game };
             heard = null;
             fadeIn = false;
             var visible = mix != null && track == mix.To ? queued! : feeding;

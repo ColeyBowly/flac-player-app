@@ -45,6 +45,7 @@ export function Lobby({ room: d, parts, leave }: { room: Duet; parts: [Part, str
       <div class="parts" role="radiogroup" aria-label="Your instrument">{parts.map(([part, name, hint]) => <button key={part} title={hint} role="radio" aria-checked={pick.part === part} disabled={lock} onClick={() => d.choose({ ...pick, part })}>{name}</button>)}</div>
       <div class="levels" role="radiogroup" aria-label="Your difficulty">{LEVELS.map((name, level) => <button key={name} role="radio" aria-checked={pick.level === level} disabled={lock} onClick={() => d.choose({ ...pick, level })}><strong>{name}</strong></button>)}</div>
     </>}
+    {theirs && !d.problem && !d.closed && (d.host ? <label class="check"><input type="checkbox" checked={d.battle} disabled={lock} onChange={e => d.fight(e.currentTarget.checked)} /><span>Battle<small>Glowing notes earn attacks. Miss too much and your crowd walks out.</small></span></label> : d.battle && <p><strong>Battle.</strong> Finish glowing notes to earn attacks, and press power to use them.</p>)}
     <p class={d.problem || d.closed ? 'bad' : ''} role="status">{status}</p>
     {!d.friend && privacy}
     <footer>{d.friend && !d.closed && <button class="btn go" disabled={lock || !d.chart || !!d.problem} onClick={() => d.markReady()}>{d.ready ? 'Ready ✓' : 'Ready'}</button>}{credit}</footer>
@@ -63,11 +64,12 @@ export function Rival({ room: d }: { room: Duet }) {
 }
 
 export function Compare({ room: d, leave }: { room: Duet; leave(): void }) {
-  const us = d.mine.score, them = d.other.score;
+  // A battle is decided by the crowd that is left, and by the score only when that is even.
+  const us = d.mine.score, them = d.other.score, a = d.battle && d.mine.health !== d.other.health ? d.mine.health : us, b = d.battle && d.mine.health !== d.other.health ? d.other.health : them;
   return <>
     {d.closed ? <p>{d.message}</p> : <>
       <div class="players"><div><strong>{d.name}</strong>{points(us)}</div><div><strong>{d.friend}</strong>{points(them)}</div></div>
-      <p role="status">{!d.ended ? 'Waiting for the other result…' : (us === them ? 'Tie' : (us > them ? d.name : d.friend) + ' wins') + ' · Together ' + points(us + them)}</p>
+      <p role="status">{!d.ended ? 'Waiting for the other result…' : (a === b ? 'Tie' : (a > b ? d.name : d.friend) + ' wins') + (d.battle ? '' : ' · Together ' + points(us + them))}</p>
     </>}
     <footer>{!d.closed && <><button class="btn go" disabled={!d.ended} onClick={() => d.again(false)}>Rematch</button>
       <button class="btn" disabled={!d.ended} onClick={() => d.again(true)}>Next song</button></>}<button class="btn" onClick={leave}>{d.closed ? 'Back to setup' : 'Leave room'}</button></footer>

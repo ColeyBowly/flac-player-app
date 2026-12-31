@@ -98,6 +98,8 @@ internal sealed class Renderer
     int fade;
     bool starved;
     internal long Underruns;
+    volatile GameAudio.Player? game;
+    internal GameAudio? Game { set => game = value == null ? null : new(value, input.SampleRate, output.Rate); }
     internal long Clipped => Volatile.Read(ref dsp.Clipped);
 
     // Output-frame history includes underrun silence so that the clock cannot
@@ -180,7 +182,7 @@ internal sealed class Renderer
 
     // Mirrored sliding input window. Keep phase, history and filters across
     // track changes. The last half-window may already belong to the next file.
-    void Convert(Feed feed, long limit, Span<double> frame)
+    void Convert(Feed feed, long limit, Span<double> frame, GameAudio.Player? playing)
     {
         int half = sinc!.Half;
         var next = feed.Blending ?? Volatile.Read(ref feed.Next);
@@ -205,6 +207,7 @@ internal sealed class Renderer
             for (int c = 0; c < input.Channels; c++)
                 frame[c] = offset < 0 || from == null ? 0 : Number(from.Data[start+c], input.IsFloat);
             if (from == feed && next?.Intro is { } mix) Mix(frame, mix, feed.First + offset);
+            if (from != null && offset >= 0) playing?.Song(frame, from.Info.Track.Path, from.First + offset);
             for (int c = 0; c < input.Channels; c++)
                 window[c][cursor] = window[c][cursor + 2 * half] = frame[c];
             if (++cursor == 2 * half) cursor = 0;
@@ -285,6 +288,9 @@ internal sealed class Renderer
         int n = bytes.Length / output.Bytes;
         long baseFrame = written;
         Feed feed = Current;
+        // A practice loop runs on a clock of its own, which nothing else is lined up with.
+        var game = feed.Info.Track.Practice == null ? this.game : null;
+        if (game is { Idle: true }) game = null;
         for (int i = 0; i < n; i++)
         {
             long absolute = baseFrame + i;
@@ -345,7 +351,7 @@ internal sealed class Renderer
             if (FadeOut) fade = Math.Max(0, fade - 1);
             else if (fade < fadeLength) fade++;
             bool changing = dsp.Changing || fade != fadeLength || mix != null;
-            bool direct = !changing && !plan.Process && !plan.Reduce && sinc == null &&
+            bool direct = !changing && game == null && !plan.Process && !plan.Reduce && sinc == null &&
                 !input.IsFloat && !output.Float && input.Channels == output.Channels;
             int start = ((int)index & feed.Mask) * input.Channels;
             float l, r;
@@ -362,15 +368,18 @@ internal sealed class Renderer
                 {
                     for (int c = 0; c < input.Channels; c++) src[c] = Number(feed.Data[start+c], input.IsFloat);
                     if (mix != null) Mix(src, mix, at);
+                    game?.Song(src, owner.Info.Track.Path, at);
                 }
-                else Convert(feed, limit, src);
+                else Convert(feed, limit, src, game);
                 Map(src, frame);
+                game?.Crowd(frame);
                 double gain = dsp.Process(frame) * fade / fadeLength;
+                if (game != null) for (int c = 0; c < frame.Length; c++) frame[c] = GameAudio.Player.Soft(frame[c]);
                 l = (float)Math.Clamp(frame[0], -1, 1);
                 r = frame.Length == 1 ? l : (float)Math.Clamp(frame[1], -1, 1);
                 for (int c = 0; c < frame.Length; c++)
                 {
-                    int value = gain == 0 ? 0 : dsp.Quantize(frame[c] * gain, plan.Path.Dithered || changing);
+                    int value = gain == 0 ? 0 : dsp.Quantize(frame[c] * gain, plan.Path.Dithered || changing || game != null);
                     Dsp.Pack(bytes[(width*c)..], value, width);
                 }
             }
