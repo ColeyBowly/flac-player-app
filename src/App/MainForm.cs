@@ -61,9 +61,15 @@ sealed partial class MainForm : Form
         _queue.Starting += () => { StopPassing(); if (!_streamActive) return; _streamActive = false; if (_stream.Now is { Playing: true }) _ = _stream.Press("pause"); PushStream(); };
         _tick.Tick += (_, _) => { PushStatus(); PassOn(); TellDiscord(); if (_saveIn > 0 && --_saveIn == 0) SaveAll(); };
         _rescan.Tick += (_, _) => { _rescan.Stop(); _ = ScanAsync(); };
-        Load += async (_, _) => { try { await StartWeb(); } catch (Exception e) { Store.Log(e); MessageBox.Show(this, "Faceplate could not start its display. Install the Microsoft Edge WebView2 Runtime and try again.\n\n" + e.Message, "Faceplate"); Close(); } };
+        Load += async (_, _) => { try { await StartWeb(); } catch (Exception e) { Store.Log(e); CannotStart(e); Close(); } };
     }
 
+    void CannotStart(Exception e)
+    {
+        if (File.Exists(Path.Combine(Pages, "index.html"))) MessageBox.Show(this, "Faceplate could not start its display. " + (e is WebView2RuntimeNotFoundException ? "Install the Microsoft Edge WebView2 Runtime and try again." : "Restart the computer and try again.") + "\n\n" + e.Message, "Faceplate");
+        else if (MessageBox.Show(this, "Some of Faceplate's files are missing, probably because an update was cut off.\n\nDownload Faceplate again and run the installer to repair it. Your music, playlists and settings are kept.\n\nOpen the download page?", "Faceplate", MessageBoxButtons.YesNo) == DialogResult.Yes) OpenWeb(Updates.Newest);
+    }
+    static readonly string Pages = Path.Combine(AppContext.BaseDirectory, "ui");
     bool _inGame;
     /// <summary>The preamp belongs to the equalizer, so switching that off must leave the signal untouched.</summary>
     EngineSettings ForEngine(EngineSettings s) => s with { ReleaseOnPause = s.ReleaseOnPause || _park != null, // Spotify and files take turns with the device
@@ -78,7 +84,7 @@ sealed partial class MainForm : Form
         var v = _web.CoreWebView2; var s = v.Settings;
         s.AreDefaultContextMenusEnabled = s.AreBrowserAcceleratorKeysEnabled = s.IsZoomControlEnabled = s.IsStatusBarEnabled = s.IsPinchZoomEnabled = s.IsSwipeNavigationEnabled = s.IsGeneralAutofillEnabled = false;
         s.AreDevToolsEnabled = false; s.IsNonClientRegionSupportEnabled = true;
-        v.SetVirtualHostNameToFolderMapping("faceplate.example", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
+        v.SetVirtualHostNameToFolderMapping("faceplate.example", Pages, CoreWebView2HostResourceAccessKind.DenyCors);
         ServeMedia(v);
         v.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://faceplate.example/")) e.Cancel = true; };
         v.NewWindowRequested += (_, e) => e.Handled = true;
@@ -229,7 +235,7 @@ sealed partial class MainForm : Form
                 if (_args.Length > 0) { var files = _args; _args = []; _ = OpenFiles(files); }
                 return new { prefs = _settings.Prefs, engine = _cfg, discord = Discord.App != "" };
             case "updateCheck": LookForUpdate(true); return null;
-            case "updateNow": if (!Updates.IsInstalled) { OpenWeb($"https://github.com/{Updates.Project}/releases/latest"); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
+            case "updateNow": if (!Updates.IsInstalled) { OpenWeb(Updates.Newest); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
             case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; SetDesk(); _desk?.Send("prefs", _settings.Prefs); return null;
             case "inGame": _inGame = Bool("on"); _engine.Configure(ForEngine(_cfg)); _engine.Game = _inGame ? _sound.Audio : null; if (_inGame) _ = _sound.Load(); else _sound.Stop(); return null;
             case "gameSound" when _inGame: { var t = Find(); var spans = a.GetProperty("chorus").Deserialize<double[][]>(Store.Json)!; if (t.Dur <= Chart.Longest) _sound.Prepare(t.Path, Enum.Parse<Chart.Part>(Str("part"), true), [.. spans.Where(s => s is [>= 0, _] && s[1] > s[0] && s[1] - s[0] < 120).Take(12).Select(s => (s[0], s[1]))], v => { if (v >= 1) Ui(() => Send("gameSound", t.Id)); }); return null; }

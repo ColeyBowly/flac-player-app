@@ -7,7 +7,7 @@ namespace Faceplate.App;
 /// <summary>Files on disk. Settings live in Roaming, anything that can be rebuilt lives in Local.</summary>
 static class Store
 {
-    static readonly string? Override = Environment.GetEnvironmentVariable("FACEPLATE_DATA");
+    internal static readonly string? Override = Environment.GetEnvironmentVariable("FACEPLATE_DATA");
     public static readonly string Data = Directory.CreateDirectory(Override ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Faceplate")).FullName;
     public static readonly string Cache = Directory.CreateDirectory(Override != null ? Path.Combine(Override, "cache") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Faceplate")).FullName;
     public static string CacheDir(string name) => Directory.CreateDirectory(Path.Combine(Cache, name)).FullName;

@@ -16,7 +16,7 @@ public sealed record UpdateView(string State, string Version, string? Next, stri
 /// </summary>
 sealed class Updates(string folder, Version current, bool installed, HttpMessageHandler? handler = null)
 {
-    public const string Project = "ColeyBowly/flac-player-app", Setup = "Faceplate-Setup.exe";
+    public const string Project = "ColeyBowly/flac-player-app", Setup = "Faceplate-Setup.exe", Newest = "https://github.com/" + Project + "/releases/latest";
     public static readonly Version Mine = Assembly.GetExecutingAssembly().GetName().Version is { } v ? new(v.Major, v.Minor, Math.Max(0, v.Build)) : new(1, 0, 0);
     /// <summary>Only a copy put there by the installer can replace itself.</summary>
     public static bool IsInstalled => File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
@@ -72,11 +72,11 @@ sealed class Updates(string folder, Version current, bool installed, HttpMessage
     }
     static async Task<bool> Matches(string file, Offer o, CancellationToken stop) { await using var s = File.OpenRead(file); return s.Length == o.Size && Convert.ToHexString(await SHA256.HashDataAsync(s, stop)).Equals(o.Digest, StringComparison.OrdinalIgnoreCase); }
 
-    /// <summary>Starts the installer, which waits for this copy to close. Call right before closing.</summary>
+    /// <summary>Starts the installer, which waits for this copy to close. Call right before closing. Somebody waiting for the new version sees its progress.</summary>
     public bool Install(bool reopen)
     {
         if (View.State != "ready" || _file is null || !installed) return false;
-        try { using var p = Process.Start(new ProcessStartInfo(_file, $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /WAITFORAPP=1 /REOPEN={(reopen ? 1 : 0)}") { UseShellExecute = false, WorkingDirectory = folder }); return p != null; }
+        try { using var p = Process.Start(new ProcessStartInfo(_file, $"/{(reopen ? "SILENT" : "VERYSILENT")} /SUPPRESSMSGBOXES /NORESTART /REOPEN={(reopen ? 1 : 0)}") { UseShellExecute = false, WorkingDirectory = folder }); return p != null; }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { Store.Log($"Update: {e.Message}"); return false; }
     }
 }
