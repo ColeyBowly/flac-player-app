@@ -20,6 +20,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     public object View => new { items = _items.Select(e => new { q = e.Q, id = e.Id }), current = _current, shuffle = Shuffle, repeat = Repeat.ToString().ToLowerInvariant() };
     public Track? Current => Index is var i and >= 0 ? find(_items[i].Id) : null;
     int Index => _current is { } q ? _items.FindIndex(e => e.Q == q) : -1;
+    public Track? Playing(string? key) => int.TryParse(key, out var q) && q == _current ? Current : null;
     public bool Uses(int id) => _items.Any(e => e.Id == id);
 
     public SessionFile Snapshot() => new() { Ids = [.. _items.Select(e => e.Id)], Current = Index, Position = engine.Status.State == PlayState.Stopped ? _resumeAt : engine.Status.PositionSec, Repeat = Repeat, Shuffle = Shuffle };
