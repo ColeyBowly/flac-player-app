@@ -1,8 +1,8 @@
 // How the crowd feels about the player, what it does about it, and what everybody else on stage is playing.
 import type { Chart, Round } from './highway';
 
-export interface Hit { ago: number; lanes: number; held: boolean; next: number }
-const none = (): Hit => ({ ago: Infinity, lanes: 0, held: false, next: Infinity });
+import type { Hit } from './band';
+const none = (): Hit => ({ ago: Infinity, lanes: 0, held: false, next: Infinity, then: 0 });
 
 /**
  * Finds the choruses in timed lyrics: lines that come back later in the song, in runs of at least two.
@@ -54,12 +54,13 @@ export class Part {
     const h = this.hit, n = this.notes;
     if (n?.length) {
       if (this.i * 3 >= n.length || n[this.i * 3] > t) this.i = 0; let lo = this.i, hi = n.length / 3; while (lo < hi) { const m = lo + hi >> 1; if (n[m * 3] <= t) lo = m + 1; else hi = m; } this.i = Math.max(0, lo - 1);
-      const was = lo - 1; h.ago = was < 0 ? Infinity : t - n[was * 3]; h.lanes = was < 0 ? 0 : n[was * 3 + 1] & 31 || 1; h.held = was >= 0 && h.ago < n[was * 3 + 2]; h.next = lo * 3 < n.length ? n[lo * 3] - t : Infinity; return h;
+      const was = lo - 1; h.ago = was < 0 ? Infinity : t - n[was * 3]; h.lanes = was < 0 ? 0 : n[was * 3 + 1] & 31 || 1; h.held = was >= 0 && h.ago < n[was * 3 + 2]; h.next = lo * 3 < n.length ? n[lo * 3] - t : Infinity; h.then = lo * 3 < n.length ? n[lo * 3 + 1] & 31 || 1 : 0; return h;
     }
     const b = this.chart.beats; if (!sounding || b.length < 2) { h.ago = h.next = Infinity; h.held = false; return h; }
     let lo = 0, hi = b.length; while (lo < hi) { const m = lo + hi >> 1; if (b[m] <= t) lo = m + 1; else hi = m; }
     const from = b[lo - 1] ?? b[0], to = b[lo] ?? from + 60 / this.chart.bpm, half = (from + to) / 2, second = t >= half, k = lo - 1 - this.chart.bar;
     h.ago = t - (second && this.kind !== 'bass' ? half : from); h.next = (second || this.kind === 'bass' ? to : half) - t; h.held = false;
-    h.lanes = this.kind === 'drums' ? 8 | (second ? 0 : k & 1 ? 2 : 1) : 1 << ((k >> 2) % 3 + 3) % 3; return h;
+    h.lanes = this.kind === 'drums' ? 8 | (second ? 0 : k & 1 ? 2 : 1) : 1 << ((k >> 2) % 3 + 3) % 3;
+    h.then = this.kind === 'drums' ? 8 | (!second ? 0 : k & 1 ? 1 : 2) : second || this.kind === 'bass' ? 1 << ((k + 1 >> 2) % 3 + 3) % 3 : h.lanes; return h;
   }
 }

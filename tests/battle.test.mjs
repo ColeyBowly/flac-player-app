@@ -46,5 +46,6 @@ test('a crowd sulks at misses, comes round, and cheers a streak', () => {
 });
 test('the band knows what was played last and what comes next', () => {
   const p = new Part([1, 4, 0, 2, 1, 1.5, 5, 16, 0], chart, 'guitar'); let h = p.at(.5, true); assert.equal(h.ago, Infinity); assert.equal(h.next, .5); h = p.at(2.5, true); assert.equal(h.lanes, 1); assert.ok(h.held); assert.equal(h.next, 2.5); h = p.at(4, true); assert.ok(!h.held); h = p.at(1.25, true); assert.equal(h.lanes, 4); h = p.at(9, true); assert.equal(h.next, Infinity);
+  assert.equal(p.at(1.2, true).then, 1, 'the hand knows which note is next'); assert.equal(p.at(2.5, true).then, 16); assert.equal(p.at(6, true).then, 0);
   const drums = new Part(null, chart, 'drums'); assert.equal(drums.at(4.01, true).lanes & 3, 1); assert.equal(drums.at(4.51, true).lanes & 3, 2); assert.equal(drums.at(4, false).ago, Infinity);
 });

@@ -1,11 +1,11 @@
 import type { Chart } from './highway';
-import type { Hit, Part } from './crowd';
-import { Band, type Moment } from './band';
+import type { Part } from './crowd';
+import { Band, type Hit, type Moment } from './band';
 import { venue, type RGB, type Venue } from './venues';
 
 /** What the game tells the stage on every frame. */
 export interface Scene { t: number; dt: number; streak: number; solo: boolean; sing: number; mood: number; cheer: number; fail: number; chorus: boolean; playing: boolean; band: { guitar: Part; bass: Part; drums: Part } | null }
-const still: Hit = { ago: Infinity, lanes: 0, held: false, next: Infinity };
+const still: Hit = { ago: Infinity, lanes: 0, held: false, next: Infinity, then: 0 };
 const rgb = (c: RGB, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const PLAIN = { key: [255, 236, 205] as RGB, rim: [120, 190, 255] as RGB, crowd: { body: [[23, 22, 50], [15, 14, 35], [6, 7, 20]] as [RGB, RGB, RGB], rim: [96, 132, 235] as RGB } };
 
@@ -15,7 +15,7 @@ export class Stage {
   private g;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
   private since = 1; private load = 0; private band = new Band(); private place: Venue | null = null; private name = '';
-  private m = { t: 0, dt: 0, beat: 0, count: 0, energy: 0, solo: 0, sing: 0, mood: .3, fail: 0, calm: false, low: false, hits: { guitar: still, bass: still, drums: still } };
+  private m = { risers: false, t: 0, dt: 0, beat: 0, count: 0, energy: 0, solo: 0, sing: 0, mood: .3, fail: 0, calm: false, low: false, hits: { guitar: still, bass: still, drums: still } };
   private lift = 0; private sway = 0;
   private people = Array.from({ length: 138 }, (_, i) => {
     const row = Math.floor(i / 46), phase = i * 9.83;
@@ -40,7 +40,7 @@ export class Stage {
     m.energy = ease(m.energy, Math.min(1, s.streak / 35) * .7 + Math.max(0, s.mood) * .3, 2.5); m.solo = ease(m.solo, +s.solo, s.solo ? 3 : 1.6); m.sing = ease(m.sing, s.sing, 10); m.mood = ease(m.mood, s.mood, 3); m.fail = s.fail;
     m.hits.guitar = s.band?.guitar.at(t, s.playing) ?? still; m.hits.bass = s.band?.bass.at(t, s.playing) ?? still; m.hits.drums = s.band?.drums.at(t, s.playing) ?? still;
     this.lift = ease(this.lift, Math.min(1.3, Math.max(0, m.energy * Math.max(0, m.mood + .15) + s.cheer * .8 + (s.chorus ? .5 : 0))), 4); this.sway = ease(this.sway, +s.chorus, 2);
-    const place = this.place, look = place ?? PLAIN; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    const place = this.place, look = place ?? PLAIN; m.risers = !!place; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
     // Each drawing cleans up after itself, so one venue cannot spoil the next thing drawn.
     if (place) { g.save(); place.back(g, m); g.restore(); } else { g.save(); g.scale(16 / 9, 16 / 9); this.concert(m, b, chart); g.restore(); }
     g.save(); this.band.draw(g, m as Moment, look); g.restore();

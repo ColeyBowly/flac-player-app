@@ -10,9 +10,11 @@ import singerArt from './scenes/band/singer.webp';
 import singerRim from './scenes/band/singer-rim.webp';
 
 /** Seconds since the last note of an instrument, its lanes as bits (guitar and bass: 1 green to 16 orange; drums: 1 kick, 2 snare, 4 toms, 8 hi-hat, 16 crash), whether it still sounds, and seconds until the next one. */
-export interface Hit { ago: number; lanes: number; held: boolean; next: number }
+export interface Hit { ago: number; lanes: number; held: boolean; next: number; /** The lanes of the note after this one, so hands can be on their way to it. */ then: number }
 export interface Moment {
   t: number; dt: number;
+  /** The stage has its own platforms. */
+  risers: boolean;
   /** 1 on the beat, falling to 0, and which beat it is. */
   beat: number; count: number;
   energy: number; solo: number; sing: number; fail: number;
@@ -119,14 +121,14 @@ class Pen {
   limb(upper: Cut, lower: Cut, x0: number, y0: number, x1: number, y1: number, wx: number, wy: number, depth = .35) { this.bend(x0, y0, x1, y1, upper[8], lower[8], wx, wy, depth); const x = this.x, y = this.y; this.bone(upper, x0, y0, x, y); return this.bone(lower, x, y, x1, y1); }
 }
 
-/** Remembers which notes tend to follow which, because a hand has to be on its way before the note is known. Songs repeat themselves, so this is nearly always right after a few bars. */
+/** Notices each new note. */
 class Habit {
-  private last = 0; private seen = new Uint8Array(1024); private was = Infinity; private lanes = 0; private t = 0; soon = 0;
+  private was = Infinity; private lanes = 0; private t = 0; soon = 0;
   /** True on the frame a new note arrives. */
   hear(h: Hit, t: number) {
     const fresh = h.ago < 1 && (h.ago < this.was - .002 || (h.lanes !== this.lanes && t !== this.t && h.ago < .1)) && h.lanes > 0;
     this.was = h.ago; this.t = t;
-    if (fresh) { this.seen[this.last] = h.lanes; this.last = (this.lanes = h.lanes & 31) | (this.last & 31) << 5; this.soon = this.seen[this.last] || h.lanes & 31; }
+    if (fresh) { this.lanes = h.lanes; this.soon = (h.then || h.lanes) & 31; }
     return fresh;
   }
 }
@@ -243,7 +245,7 @@ class Kit {
     const busy = min(hit.ago, hit.next) < 1.6; this.go += ((busy ? 1 : 0) - this.go) * min(1, dt * (busy ? 5 : 1.4));
     const live = m.calm ? 0 : this.go * (.5 + .5 * m.energy), down = (1 + cos(beat.phase * 2 * PI)) / 2, sway = cos(beat.half), kick = (m.calm ? .3 : 1) * exp(-this.foot * 16);
     const lean = this.lean.to((m.calm ? 0 : live * sway * .035) + ((lt.at === CRASHL ? -.05 : 0) + (rt.at === FLOOR || rt.at === CRASHR ? .05 : 0)) * live, dt), dy = live * (down * .5 - .1), swing = this.hair.to(m.calm ? 0 : -this.lean.v * .1, dt);
-    pen.rest(L.riser); pen.rest(L.stcrashL); pen.rest(L.stcrashR); this.shake(pen, L.crashL, CRASHL, m.calm, 1); this.shake(pen, L.crashR, CRASHR, m.calm, 1);
+    if (!m.risers) pen.rest(L.riser); pen.rest(L.stcrashL); pen.rest(L.stcrashR); this.shake(pen, L.crashL, CRASHL, m.calm, 1); this.shake(pen, L.crashR, CRASHR, m.calm, 1);
     // The knee comes up before the kick and stamps down on it.
     const knee = hit.next < .2 && this.habit.soon & 1 ? stroke(min(this.foot, hit.ago), hit.next) : max(0, sin(min(1, this.foot / .2) * PI)) * .4; pen.rest(L.knee, 0, -knee * 1.3 * this.go);
     const tx = L.torso[6], ty = L.torso[7]; pen.hold(tx, ty, 0, dy, lean); pen.on(L.torso);
@@ -279,7 +281,7 @@ class Voice {
     const long = sing > .75 && m.energy > .55 && sin(t * .9) > .35, arms = this.fist.to(m.calm ? 0 : long ? 1 : 0, dt), near = this.near.to(sing, dt);
     const lean = this.lean.to(live * sway * .05 + near * .03, dt), tip = this.tip.to(live * sway * .035 + near * -.03, dt), hy = .1 + live * (down * .7) + near * .25, hx = live * sway * .5, scarf = this.scarf.to(-tip - this.tip.v * .12, dt), nod = this.nod.to(live * down, dt);
     this.hold -= dt; if (this.hold < 0) { const o = this.open, f = sing > .12 ? o < .16 ? 0 : o < .4 ? 1 : o < .66 ? 2 : long && beat.phase < .6 && o > .7 ? 4 : 3 : nod > .72 ? 6 : nod > .36 ? 5 : 0; if (f !== this.frame) { this.frame = f; this.hold = .05; } }
-    pen.rest(L.riser);
+    if (!m.risers) pen.rest(L.riser);
     pen.hold(L.torso[6], L.torso[7], hx, hy, lean * .4);
     for (let i = 0; i < 2; i++) { const q = i ? 1 : -1, foot = i ? L.footR : L.footL, tap = i ? live * max(0, sin(beat.phase * 2 * PI)) * .35 : 0; pen.turn((i ? L.thighR : L.thighL)[6], L.thighL[7]); const x = pen.x, y = pen.y; pen.put(foot, foot[6], foot[7] - tap); pen.limb(i ? L.thighR : L.thighL, i ? L.shinR : L.shinL, x, y, foot[6], foot[7] - tap, q, 0, .5); }
     pen.hold(L.torso[6], L.torso[7], hx, hy, lean); pen.on(L.torso);
