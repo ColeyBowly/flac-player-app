@@ -6,7 +6,7 @@ public enum Repeat { Off, All, One }
 sealed class SessionFile { public List<int> Ids { get; set; } = []; public int Current { get; set; } = -1; public double Position { get; set; } public Repeat Repeat { get; set; } public bool Shuffle { get; set; } }
 
 /// <summary>What plays, and what plays next. UI thread only.</summary>
-sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
+sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find, Func<IEnumerable<Track>>? library = null)
 {
     sealed record Entry(int Q, int Id, double Order);
     readonly List<Entry> _items = [];
@@ -73,6 +73,21 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     public void PlayAside(string path) { Starting?.Invoke(); _preloaded = null; engine.Play(new("aside", path)); }
     static TrackSource Source(Entry e, Track t) => new(e.Q.ToString(), t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak);
 
+    bool AlbumContinues(Track next)
+    {
+        if (Current is not { No: > 0 } current || string.IsNullOrWhiteSpace(current.Album)) return false;
+        static string Artist(Track t) => string.IsNullOrWhiteSpace(t.AlbumArtist) ? t.Artist : t.AlbumArtist;
+        bool SameAlbum(Track t) => string.Equals(current.Album, t.Album, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(Artist(current), Artist(t), StringComparison.OrdinalIgnoreCase);
+        if (!SameAlbum(next)) return false;
+        int disc = Math.Max(1, current.Disc);
+        if (Math.Max(1, next.Disc) == disc) return next.No == current.No + 1;
+        if (next.Disc != disc + 1 || next.No != 1) return false;
+        // A playlist might omit the last track. Check the whole library.
+        return !(library?.Invoke() ?? _items.Select(e => find(e.Id)).OfType<Track>())
+            .Any(t => t.No > current.No && Math.Max(1, t.Disc) == disc && SameAlbum(t));
+    }
+
     int? Following(bool manual)
     {
         if (_items.Count == 0) return null;
@@ -86,7 +101,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     {
         var q = Following(false); var e = q is { } x ? _items.First(i => i.Q == x) : null; var t = e is null ? null : find(e.Id);
         var id = t is null ? null : e!.Q.ToString();
-        if (id != _preloaded || id is null) { _preloaded = id; engine.SetNext(t is null ? null : Source(e!, t)); }
+        if (id != _preloaded || id is null) { _preloaded = id; engine.SetNext(t is null ? null : Source(e!, t) with { Gapless = AlbumContinues(t) }); }
         Changed?.Invoke();
     }
 

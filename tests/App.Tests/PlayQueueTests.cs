@@ -32,6 +32,24 @@ public class PlayQueueTests
         HandOver(); Assert.Equal(2, _q.Current!.Id); Assert.Equal("3.flac", _e.Next!.Path);
         HandOver(); Assert.Null(_e.Next);
     }
+    [Fact] public void Album_order_is_protected_even_across_discs()
+    {
+        var album = new Track { Album = "Live", AlbumArtist = "Various", Disc = 1 };
+        Track[] library = [album with { Id = 1, No = 1, Artist = "First" },
+            album with { Id = 2, No = 2, Artist = "Second" }, album with { Id = 3, No = 1, Disc = 2 },
+            album with { Id = 4, No = 2, AlbumArtist = "Other" }];
+        var queue = new PlayQueue(_e, id => library[id - 1], () => library);
+        queue.PlayTracks([1, 2, 3], 0);
+        Assert.True(_e.Next!.Gapless);
+        queue.Next();
+        Assert.True(_e.Next!.Gapless);
+        queue.PlayTracks([1, 3], 0);
+        Assert.False(_e.Next!.Gapless);
+        queue.PlayTracks([1, 4], 0);
+        Assert.False(_e.Next!.Gapless);
+        queue.PlayTracks([2, 1], 0);
+        Assert.False(_e.Next!.Gapless);
+    }
     [Fact] public void Missing_tracks_do_not_shift_the_chosen_one() { _q.PlayTracks([1, 500, 3, 4], 2); Assert.Equal("3.flac", _e.Playing!.Path); }
     [Fact] public void Repeat_one_loops_but_next_still_advances()
     {

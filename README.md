@@ -32,6 +32,8 @@ Every push to `master` that changes more than text files is built, tested and re
 - First launch starts in **Shared** at -20 dB, because direct output ignores the Windows volume slider. Turn your amp or headphones down before choosing Full.
 - While Direct is playing, other apps are silent on that device. The **Direct** button beside the volume switches it on and off.
 
+Under **Output → Song changes**, choose **Blend** for a 2–12 second crossfade or **On the beat** to line up similar tempos without changing pitch. If the beat is unclear, songs blend normally. The default is **Off**. Albums in order, repeat one, manual skips, streams, the game and changes of file format keep their usual playback. The blend itself isn’t bit-perfect. Everything outside it stays bit-perfect when Direct would otherwise be bit-perfect.
+
 ## Spotify
 
 The Spotify tab is Spotify's own web player: sign in there as you would in a browser. If the Spotify desktop app is playing instead, Faceplate shows and controls that. Either way the transport buttons, media keys and visualizers follow whatever started last. 
