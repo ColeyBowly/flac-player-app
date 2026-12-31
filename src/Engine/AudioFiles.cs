@@ -26,7 +26,13 @@ internal abstract class Decoder : IDisposable
         catch (IOException e) when ((e.HResult & 0xFFFF) == 32) { throw new IOException($"{Path.GetFileName(path)} is still being written by another program. Try it again in a moment.", e); }
         return new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
-    internal static Decoder Open(TrackSource track) => track.Live is { } live ? new LiveDecoder(live) : Open(track.Path);
+    internal static Decoder Open(TrackSource track)
+    {
+        if (track.Live is { } live) return new LiveDecoder(live);
+        var file = Open(track.Path);
+        try { return track.Practice is { } loop ? new PracticeDecoder(file, loop) : file; }
+        catch { file.Dispose(); throw; }
+    }
     internal static Decoder Open(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".flac" => new Flac(path),

@@ -58,6 +58,8 @@ The guitar, bass and drum notes come from networks that learned from charts peop
 
 Without that download, and always for vocals, Faceplate uses simpler notes of its own. It takes the song apart, finds the struck notes, the beat and the tune, and gives bars that sound alike the same notes.
 
+**Practice** lets you drag a loop over the note overview and slow it to 50% without changing pitch. Press Esc to edit the loop. Practice and watch runs never count. **Career** keeps your best run for each song, instrument and difficulty. Stars unlock note and highway styles. Turn **Stage** off in setup or while paused to hide the crowd and lights.
+
 - Keys are A S J K L and can be changed.
 - Stars fill the power bar. From half full, Space doubles the score until it runs out.
 - **Strum** plays like a guitar: hold the frets and strum with the up or down arrow. Notes with a plain white top and no black ring can be hammered on or pulled off without a strum.

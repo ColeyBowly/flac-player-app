@@ -26,6 +26,25 @@ public class PlayQueueTests
     int Q(int index) => JsonSerializer.SerializeToElement(_q.View).GetProperty("items")[index].GetProperty("q").GetInt32();
     void HandOver() { _e.Playing = _e.Next; _e.Next = null; _q.OnStarted(_e.Playing!); }
 
+    [Fact] public void Practice_never_replaces_the_queue_or_its_clock()
+    {
+        _q.PlayTracks([1, 2], 0);
+        var loop = new PracticeLoop(2, 8, 70);
+        _q.Practice(_q.Current!, loop);
+        _e.Pos = 360;
+        Assert.Equal(loop, _e.Playing!.Practice);
+        Assert.Null(_e.Next);
+        Assert.Equal(0, _q.Snapshot().Position);
+        _q.Toggle(); _q.Toggle();
+        Assert.Equal(PlayState.Playing, _e.State);
+        _q.EndPractice();
+        Assert.Equal(PlayState.Stopped, _e.State);
+        Assert.Equal([1, 2], Ids);
+        _q.Toggle();
+        Assert.Null(_e.Playing.Practice);
+        Assert.Equal("2.flac", _e.Next!.Path);
+    }
+
     [Fact] public void Preloads_each_following_track_for_gapless()
     {
         _q.PlayTracks([1, 2, 3], 0); Assert.Equal("1.flac", _e.Playing!.Path); Assert.Equal("2.flac", _e.Next!.Path);

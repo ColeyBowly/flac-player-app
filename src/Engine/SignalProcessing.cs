@@ -111,6 +111,7 @@ internal sealed class Plan
         List<string> changes = [];
         bool resample = source.SampleRate != output.Rate;
         bool mix = source.Channels != output.Channels;
+        if (track.Practice is { } loop) changes.Add($"Practice loop at {loop.Percent}%");
         if (!lossless) changes.Add("Lossy source file");
         if (mode == OutputMode.Shared) changes.Add("Windows shared mixer");
         if (resample) changes.Add($"Resampled to {output.Rate} Hz");
