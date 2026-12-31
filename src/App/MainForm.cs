@@ -28,7 +28,7 @@ sealed partial class MainForm : Form
     StreamNow? _lastListen;
     bool _gaming;
     readonly Career _career = new();
-    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk;
+    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk; readonly Discord _discord = new();
 
     public MainForm(string[] args)
     {
@@ -59,7 +59,7 @@ sealed partial class MainForm : Form
         _engine.DevicesChanged += () => Ui(PushDevices);
         _queue.Changed += () => { Send("queue", _queue.View); _saveIn = 8; };
         _queue.Starting += () => { StopPassing(); if (!_streamActive) return; _streamActive = false; if (_stream.Now is { Playing: true }) _ = _stream.Press("pause"); PushStream(); };
-        _tick.Tick += (_, _) => { PushStatus(); PassOn(); if (_saveIn > 0 && --_saveIn == 0) SaveAll(); };
+        _tick.Tick += (_, _) => { PushStatus(); PassOn(); TellDiscord(); if (_saveIn > 0 && --_saveIn == 0) SaveAll(); };
         _rescan.Tick += (_, _) => { _rescan.Stop(); _ = ScanAsync(); };
         Load += async (_, _) => { try { await StartWeb(); } catch (Exception e) { Store.Log(e); MessageBox.Show(this, "Faceplate could not start its display. Install the Microsoft Edge WebView2 Runtime and try again.\n\n" + e.Message, "Faceplate"); Close(); } };
     }
@@ -175,6 +175,13 @@ sealed partial class MainForm : Form
         switch (what) { case "toggle": _queue.Toggle(); break; case "stop": _queue.Stop(); break; case "next": _queue.Next(); break; case "prev": _queue.Prev(); break; case "seek": _queue.Seek(at); break; }
     }
 
+    void TellDiscord()
+    {
+        if (Discord.App == "") return; var on = _settings.Prefs is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("discord", out var v) && v.ValueKind == JsonValueKind.True; if (!on) { _discord.Show(false, null); return; }
+        if (_streamActive && _stream.Now is { } n) _discord.Show(true, new(n.Title, n.Artist, n.Album, n.Playing, _stream.Position, n.Duration));
+        else { var s = _engine.Status; _discord.Show(true, s.State != PlayState.Stopped && _queue.Playing(s.TrackId) is { } t ? new(t.Title, t.Artist, t.Album, s.State == PlayState.Playing, s.PositionSec, t.Dur) : null); }
+    }
+
     // ---- The visualizer on the desktop ----
     void PushScreens() => Send("screens", Screen.AllScreens.Select((s, i) => new { id = s.DeviceName, name = $"Screen {i + 1}{(s.Primary ? ", main" : "")} ({s.Bounds.Width} x {s.Bounds.Height})" }));
     /// <summary>Opens, moves or closes the desktop's window to match the settings.</summary>
@@ -220,7 +227,7 @@ sealed partial class MainForm : Form
                 PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); PushStream(); Watch(); _ = ScanAsync();
                 Send("notes", _notes.View); PushScreens(); SetDesk(); Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
                 if (_args.Length > 0) { var files = _args; _args = []; _ = OpenFiles(files); }
-                return new { prefs = _settings.Prefs, engine = _cfg };
+                return new { prefs = _settings.Prefs, engine = _cfg, discord = Discord.App != "" };
             case "updateCheck": LookForUpdate(true); return null;
             case "updateNow": if (!Updates.IsInstalled) { OpenWeb($"https://github.com/{Updates.Project}/releases/latest"); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
             case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; SetDesk(); _desk?.Send("prefs", _settings.Prefs); return null;
@@ -440,7 +447,7 @@ sealed partial class MainForm : Form
     {
         if (_mini) _settings.MiniAt = [Left, Top];
         if (_passing != null && _stream.Now?.From == "app") Task.Run(() => _stream.Press("pause")).Wait(500); // it would play on with nobody passing its sound along
-        _history.End(); SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _desk?.Close(); _desk?.Dispose(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
+        _history.End(); SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _desk?.Close(); _desk?.Dispose(); _discord.Dispose(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
         if (_reopen || AutoUpdate && e.CloseReason == CloseReason.UserClosing) _updates.Install(_reopen);
     }
 
