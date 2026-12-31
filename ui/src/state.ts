@@ -26,7 +26,8 @@ export type Part = 'everything' | 'guitar' | 'bass' | 'drums' | 'vocals';
 export interface GamePrefs { part: Part; pads: Record<string, number[]>; level: number; speed: number; shift: number; video: number; lefty: boolean; camera: number; strum: boolean; keys: string[]; best: Record<string, { score: number; stars: number }> }
 export interface Prefs { game: GamePrefs; themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean; visByTheme: boolean; themeVis: Record<string, string>; lyricShow: boolean; lyricOnline: boolean; lyricShift: Record<string, number>; autoUpdate: boolean }
 export type Side = 'queue' | 'lyrics' | 'eq' | 'visual' | 'theme' | 'settings';
-export type View = { kind: 'albums' } | { kind: 'artists' } | { kind: 'tracks' } | { kind: 'playlists' } | { kind: 'album'; key: string } | { kind: 'artist'; name: string } | { kind: 'playlist'; id: string };
+export type Mix = { kind: 'mix'; mode: 'calm' | 'energy' | 'night' | 'like'; name: string; ids: number[] };
+export type View = Mix | { kind: 'history' } | { kind: 'albums' } | { kind: 'artists' } | { kind: 'tracks' } | { kind: 'playlists' } | { kind: 'album'; key: string } | { kind: 'artist'; name: string } | { kind: 'playlist'; id: string };
 
 export const defaultPrefs: Prefs = {
   themeId: 'silverface', custom: [], glassHeight: 270, sideWidth: 360, eqPresets: [], miniTop: true, visByTheme: true, themeVis: {}, lyricShow: true, lyricOnline: true, lyricShift: {}, autoUpdate: true,

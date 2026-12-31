@@ -211,7 +211,7 @@ sealed partial class MainForm : Form
                 var old = _cfg; _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _direct?.Configure(ForEngine(_cfg)); _saveIn = 4;
                 if (old.Mode != _cfg.Mode || old.DeviceId != _cfg.DeviceId) { if (_cfg.Mode != OutputMode.Exclusive) StopPassing(); RetryPassing(); } return null;
             }
-            case "playTracks": _queue.PlayTracks(Ids("ids"), Int("start"), Bool("shuffle") ? true : null); return null;
+            case "playTracks": _queue.PlayTracks(Ids("ids"), Int("start"), Bool("shuffle") ? true : Bool("ordered") ? false : null); return null;
             case "enqueue": _queue.Enqueue(Ids("ids"), Bool("next"), a.TryGetProperty("at", out var at) ? at.GetInt32() : null); return null;
             case "playQ": _queue.Start(Int("q")); return null;
             case "removeQ": _queue.Remove(Ids("qs").ToHashSet()); return null;

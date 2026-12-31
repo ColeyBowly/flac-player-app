@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { act, artUrl, byId, canBack, canForward, step, current, fmtTime, folders, kHz, playlists, say, scanning, search, tracks, view, type Track, type View } from './state';
+import { History } from './history';
+import { MixPage, MixShelf } from './mixes';
+import './listening.css';
 import { Icon } from './icons';
 import { newPlaylist, openMenu, trackMenu } from './menu';
 
@@ -24,10 +27,14 @@ export function TrackList({ items, numbered, sortable, onRemove }: { items: Trac
   useEffect(() => { setSel(new Set()); }, [items, sort]);
   const from = Math.max(0, Math.floor(top / ROW) - 6), to = Math.min(rows.length, Math.ceil((top + h) / ROW) + 6), playing = current.value?.id;
   const pick = (i: number, e: MouseEvent | KeyboardEvent) => { const s = e.ctrlKey ? new Set(sel) : new Set<number>(); if (e.shiftKey) for (let k = Math.min(anchor.current, i); k <= Math.max(anchor.current, i); k++) s.add(k); else { if (e.ctrlKey && s.has(i)) s.delete(i); else s.add(i); anchor.current = i; } setSel(s); };
-  const play = (i: number) => act('playTracks', { ids: rows.map(t => t.id), start: i });
+  const play = (i: number) => act('playTracks', { ids: rows.map(t => t.id), start: i, ordered: view.value.kind === 'mix' });
   const chosen = () => [...sel].sort((a, b) => a - b);
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); const cur = sel.size ? Math.max(...sel) : -1, i = Math.max(0, Math.min(rows.length - 1, (e.key === 'ArrowDown' ? cur + 1 : (sel.size ? Math.min(...sel) : 1) - 1))); setSel(new Set([i])); anchor.current = i; const b = box.current!; if (i * ROW < b.scrollTop) b.scrollTop = i * ROW; else if ((i + 1) * ROW > b.scrollTop + b.clientHeight - 30) b.scrollTop = (i + 2) * ROW - b.clientHeight; }
+    if ((e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') && sel.size) {
+      e.preventDefault(); const r = box.current!.getBoundingClientRect();
+      openMenu(new MouseEvent('contextmenu', { clientX: r.left + 60, clientY: r.top + 32 + chosen()[0] * ROW - box.current!.scrollTop }), trackMenu(chosen().map(i => rows[i])));
+    }
     if (e.key === 'Enter' && sel.size) { e.preventDefault(); play(chosen()[0]); }
     if (e.key === 'a' && e.ctrlKey) { e.preventDefault(); setSel(new Set(rows.map((_, i) => i))); }
     if (e.key === 'Delete' && onRemove && sel.size && !sort) onRemove(chosen());
@@ -49,7 +56,7 @@ export function TrackList({ items, numbered, sortable, onRemove }: { items: Trac
 const Cover = ({ t, size = 's' }: { t: Track | null; size?: 's' | 'l' }) => t?.art ? <img src={artUrl(t, size)} loading="lazy" alt="" /> : <span class="noart" aria-hidden="true" />;
 function AlbumGrid({ albums }: { albums: Album[] }) {
   return <div class="grid">{albums.map(a => <button key={a.key} class="album" onClick={() => (view.value = { kind: 'album', key: a.key })} onDblClick={() => act('playTracks', { ids: a.items.map(t => t.id), start: 0 })}
-    onContextMenu={e => openMenu(e, trackMenu(a.items))} draggable onDragStart={e => e.dataTransfer!.setData('application/x-tracks', JSON.stringify(a.items.map(t => t.id)))}>
+    onContextMenu={e => openMenu(e, trackMenu(a.items, [], a.name))} draggable onDragStart={e => e.dataTransfer!.setData('application/x-tracks', JSON.stringify(a.items.map(t => t.id)))}>
     <Cover t={a.art} /><strong title={a.name}>{a.name}</strong><span>{a.artist}</span></button>)}</div>;
 }
 function Actions({ items }: { items: Track[] }) {
@@ -65,21 +72,23 @@ export function Library() {
   const sorted = useMemo(() => [...found].sort((a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album) || byAlbum(a, b)), [found]);
   const albums = useMemo(() => group(found), [found]);
   const artists = useMemo(() => { const m = new Map<string, Album[]>(); for (const a of albums) m.set(a.artist, [...(m.get(a.artist) ?? []), a]); return [...m].sort((a, b) => a[0].localeCompare(b[0])); }, [albums]);
-  const tab = (kind: 'albums' | 'artists' | 'tracks' | 'playlists', n: string, also: string) => <button aria-pressed={v.kind === kind || v.kind === also} onClick={() => (view.value = { kind } as View)}>{n}</button>;
+  const tab = (kind: 'albums' | 'artists' | 'tracks' | 'playlists' | 'history', n: string, also: string) => <button aria-pressed={v.kind === kind || v.kind === also || kind === 'playlists' && v.kind === 'mix'} onClick={() => (view.value = { kind } as View)}>{n}</button>;
   let body;
-  if (!mine.length && v.kind !== 'playlists' && v.kind !== 'playlist') body = <div class="empty"><h2>{scanning.value != null ? 'Reading your music…' : folders.value.length ? 'No music found in your folders' : 'Add your music'}</h2><p>{scanning.value ?? 'Choose a folder and Faceplate will find the FLAC, MP3, WAV and M4A files inside it. Your files are never changed.'}</p>{scanning.value == null && <button class="btn go" onClick={() => act('addFolder')}>Choose a folder</button>}</div>;
+  if (v.kind === 'history') body = <History />;
+  else if (v.kind === 'mix') body = <MixPage key={v.mode + v.ids.join(',')} mix={v} />;
+  else if (!mine.length && v.kind !== 'playlists' && v.kind !== 'playlist') body = <div class="empty"><h2>{scanning.value != null ? 'Reading your music…' : folders.value.length ? 'No music found in your folders' : 'Add your music'}</h2><p>{scanning.value ?? 'Choose a folder and Faceplate will find the FLAC, MP3, WAV and M4A files inside it. Your files are never changed.'}</p>{scanning.value == null && <button class="btn go" onClick={() => act('addFolder')}>Choose a folder</button>}</div>;
   else if (v.kind === 'album') { const a = albums.find(x => x.key === v.key) ?? group(mine).find(x => x.key === v.key); body = a ? <div class="detail"><header><Cover t={a.art} size="l" /><div><h2>{a.name}</h2><p><button class="link" onClick={() => (view.value = { kind: 'artist', name: a.artist })}>{a.artist}</button></p><p>{[a.year || '', plural(a.items.length, 'track'), total(a.items), `${a.items[0].codec} ${a.items[0].bits ? a.items[0].bits + '-bit ' : ''}${kHz(a.items[0].rate)}`].filter(Boolean).join(', ')}</p><Actions items={a.items} /></div></header><TrackList items={a.items} numbered /></div> : null; }
   else if (v.kind === 'artist') { const as = artists.find(x => x[0] === v.name)?.[1] ?? []; body = <div class="detail scroll"><header><div><h2>{v.name}</h2><Actions items={as.flatMap(a => a.items)} /></div></header><AlbumGrid albums={as} /></div>; }
-  else if (v.kind === 'playlists') body = <div class="list scroll">{playlists.value.map(p => <button key={p.id} onClick={() => (view.value = { kind: 'playlist', id: p.id })} onContextMenu={e => openMenu(e, [{ label: 'Play', run: () => act('playTracks', { ids: p.tracks, start: 0 }) }, { label: 'Export as M3U', run: () => act('exportPlaylist', { id: p.id }) }, { label: 'Delete playlist', run: () => act('deletePlaylist', { id: p.id }) }])}><strong>{p.name}</strong><span>{plural(p.tracks.length, 'track')}</span></button>)}
-    <div class="actions pad"><button class="btn" onClick={async () => { const id = await newPlaylist(); if (id) view.value = { kind: 'playlist', id }; }}>New playlist</button><button class="btn" onClick={() => act('importPlaylist')}>Import M3U</button></div></div>;
+  else if (v.kind === 'playlists') body = <div class="scroll"><MixShelf /><div class="list">{playlists.value.map(p => <button key={p.id} onClick={() => (view.value = { kind: 'playlist', id: p.id })} onContextMenu={e => openMenu(e, [{ label: 'Play', run: () => act('playTracks', { ids: p.tracks, start: 0 }) }, { label: 'Export as M3U', run: () => act('exportPlaylist', { id: p.id }) }, { label: 'Delete playlist', run: () => act('deletePlaylist', { id: p.id }) }])}><strong>{p.name}</strong><span>{plural(p.tracks.length, 'track')}</span></button>)}
+    <div class="actions pad"><button class="btn" onClick={async () => { const id = await newPlaylist(); if (id) view.value = { kind: 'playlist', id }; }}>New playlist</button><button class="btn" onClick={() => act('importPlaylist')}>Import M3U</button></div></div></div>;
   else if (v.kind === 'playlist') { const p = playlists.value.find(x => x.id === v.id), items = p?.tracks.map(i => byId.value.get(i)).filter(Boolean) as Track[] ?? []; body = p ? <div class="detail" onDragOver={e => e.preventDefault()} onDrop={e => { const d = e.dataTransfer?.getData('application/x-tracks'); if (d) act('savePlaylist', { playlist: { ...p, tracks: [...p.tracks, ...JSON.parse(d)] } }); }}><header><div><input class="rename" aria-label="Playlist name" value={p.name} onChange={e => act('savePlaylist', { playlist: { ...p, name: e.currentTarget.value.trim() || p.name } })} /><p>{plural(items.length, 'track')}, {total(items)}</p><Actions items={items} /></div></header>{items.length ? <TrackList items={items} onRemove={ix => { const idx = new Set(ix); let k = -1; act('savePlaylist', { playlist: { ...p, tracks: p.tracks.filter(id => { if (!byId.value.has(id)) return true; k++; return !idx.has(k); }) } }); }} /> : <div class="empty"><p>Right-click any track and choose "Add to playlist".</p></div>}</div> : null; }
   else if (!found.length) body = <div class="empty"><h2>Nothing matches "{search.value}"</h2><button class="btn" onClick={() => (search.value = '')}>Clear search</button></div>;
-  else if (v.kind === 'artists') body = <div class="list scroll">{artists.map(([n, as]) => <button key={n} onClick={() => (view.value = { kind: 'artist', name: n })} onContextMenu={e => openMenu(e, trackMenu(as.flatMap(a => a.items)))}><strong>{n}</strong><span>{plural(as.length, 'album')}, {plural(as.reduce((s, a) => s + a.items.length, 0), 'track')}</span></button>)}</div>;
+  else if (v.kind === 'artists') body = <div class="list scroll">{artists.map(([n, as]) => <button key={n} onClick={() => (view.value = { kind: 'artist', name: n })} onContextMenu={e => openMenu(e, trackMenu(as.flatMap(a => a.items), [], n))}><strong>{n}</strong><span>{plural(as.length, 'album')}, {plural(as.reduce((s, a) => s + a.items.length, 0), 'track')}</span></button>)}</div>;
   else if (v.kind === 'tracks') body = <TrackList items={sorted} sortable />;
   else body = <div class="scroll"><AlbumGrid albums={albums} /></div>;
   return <main class="library">
-    <div class="bar"><div class="nav"><button class="bare" aria-label="Back" title="Back (Alt+Left)" disabled={!canBack.value} onClick={() => step(-1)}><Icon n="back" /></button><button class="bare" aria-label="Forward" title="Forward (Alt+Right)" disabled={!canForward.value} onClick={() => step(1)}><Icon n="fwd" /></button></div><nav class="tabs" aria-label="Library">{tab('albums', 'Albums', 'album')}{tab('artists', 'Artists', 'artist')}{tab('tracks', 'Tracks', '')}{tab('playlists', 'Playlists', 'playlist')}</nav>
-      <label class="search"><Icon n="search" s={16} /><input id="search" ref={input} type="search" placeholder="Search your library" value={search.value} onInput={e => { search.value = e.currentTarget.value; if (['album', 'artist', 'playlist', 'playlists'].includes(v.kind)) view.value = { kind: v.kind === 'artist' ? 'artists' : v.kind === 'album' ? 'albums' : 'tracks' }; }} /></label></div>
+    <div class="bar"><div class="nav"><button class="bare" aria-label="Back" title="Back (Alt+Left)" disabled={!canBack.value} onClick={() => step(-1)}><Icon n="back" /></button><button class="bare" aria-label="Forward" title="Forward (Alt+Right)" disabled={!canForward.value} onClick={() => step(1)}><Icon n="fwd" /></button></div><nav class="tabs" aria-label="Library">{tab('albums', 'Albums', 'album')}{tab('artists', 'Artists', 'artist')}{tab('tracks', 'Tracks', '')}{tab('playlists', 'Playlists', 'playlist')}{tab('history', 'History', '')}</nav>
+      <label class="search"><Icon n="search" s={16} /><input id="search" ref={input} type="search" placeholder="Search your library" value={search.value} onInput={e => { search.value = e.currentTarget.value; if (['album', 'artist', 'playlist', 'playlists', 'mix', 'history'].includes(v.kind)) view.value = { kind: v.kind === 'artist' ? 'artists' : v.kind === 'album' ? 'albums' : 'tracks' }; }} /></label></div>
     {body}
     {scanning.value != null && mine.length > 0 && <div class="scan">{scanning.value}</div>}
   </main>;
