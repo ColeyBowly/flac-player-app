@@ -416,6 +416,8 @@ public sealed class PlayerEngine : IPlayerEngine
         if (current.Eof || ahead >= target || rendering != null && queued?.Info.Track != next)
         {
             Preload();
+            // Open the device and fill the decoder during the count-in. Never sleep on the audio thread.
+            if (rendering == null && current.Info.Track.StartAt > 0 && Stopwatch.GetTimestamp() < current.Info.Track.StartAt) return false;
             if (rendering == null) StartRendering();
             if (queued is { Compatible: true } pending)
             {

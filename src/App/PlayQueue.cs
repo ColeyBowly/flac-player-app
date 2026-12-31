@@ -65,11 +65,21 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find, Func<IEnume
         Touch();
     }
 
-    public void Start(int q, double at = 0)
+    public void Cue(Track song, double at, long startAt)
+    {
+        if (Current?.Id != song.Id)
+        {
+            _items.Clear();
+            _items.Add(new(_nextQ++, song.Id, 0)); _current = _items[0].Q;
+        }
+        Start(_current!.Value, at, startAt);
+    }
+
+    public void Start(int q, double at = 0, long startAt = 0)
     {
         if (_items.FirstOrDefault(e => e.Q == q) is not { } e || find(e.Id) is not { } t) return;
         _practice = false; _current = q; _resumeAt = 0; _preloaded = null;
-        Starting?.Invoke(); engine.Play(Source(e, t), at); Touch();
+        Starting?.Invoke(); engine.Play(Source(e, t) with { StartAt = startAt }, at); Touch();
     }
     /// <summary>Plays something that is not a song in the queue, and leaves the queue as it is.</summary>
     public void PlayAside(string path) { _practice = false; Starting?.Invoke(); _preloaded = null; engine.Play(new("aside", path)); }
