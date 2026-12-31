@@ -33,6 +33,7 @@ function Stage() {
       if (live.playing || lastPal !== pal.value || lastOpts !== o) quiet = 0; else if ((quiet += dt) > 4) return;
       lastPal = pal.value; lastOpts = o;
       audio.update(dt, o.gain);
+      if (game.peek() && box.nextElementSibling?.classList.contains('on')) return; // Opaque game backdrop.
       try { vis.frame(audio, dt, pal.value, o); } catch (e) { vis = null; say(`${def.name} stopped: ${(e as Error).message}`, true); }
     };
     raf = requestAnimationFrame(loop);
