@@ -1,0 +1,13 @@
+.game .sheet.duet{gap:16px;width:min(610px,calc(100% - 32px))}
+.duet header{justify-content:space-between}.duet label{display:grid;gap:6px;color:var(--ink2)}
+.duet input,.duet select{min-width:0;width:100%;padding:10px;border:1px solid var(--lo);border-radius:min(8px,var(--radius));background:var(--body);color:var(--ink);font:inherit;user-select:text}
+.duet .roomCode{font-variant-numeric:tabular-nums;letter-spacing:.07em;user-select:text}
+.duet .privacy{font-size:13px}.duet footer{align-items:center;justify-content:space-between}.duet .parts{margin-bottom:-8px}
+.joinRoom{display:grid;grid-template-columns:auto auto 1fr auto;gap:12px;align-items:center}
+.players{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.players>div{padding:12px 14px;display:grid;gap:4px;background:color-mix(in oklab,var(--ink) 8%,transparent);border-radius:min(var(--radius),9px);overflow-wrap:anywhere;align-content:start}
+.players b{color:var(--hotbody)}.players p:first-letter{text-transform:uppercase}.roomSong{overflow-wrap:anywhere}
+.game .rival{bottom:auto;top:calc(62vh + 10px);width:clamp(160px,17vw,240px);overflow-wrap:anywhere}
+.game .rival strong{font-size:clamp(20px,2.2vw,30px)}.rival .lead{background:var(--glow2);height:6px;border-radius:4px;overflow:hidden;margin:8px 0 4px}
+.rival .lead i{display:block;height:100%;background:var(--hot)}
+@media(max-height:520px){.game .rival{top:12px}}

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { reporting } from './report';
-import { SERVICES, stream, act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setTheme, setVis, side, status, theme, update, notes } from './state';
+import { canDiscord, SERVICES, stream, act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setTheme, setVis, side, status, theme, update, notes } from './state';
 import { parseTheme, presets, scenes, type Theme } from './theme';
 import { Icon } from './icons';
 import { DeskSettings } from './desk';
@@ -121,6 +121,7 @@ function Output() {
     <p class="note">{e.songChange === 'OnBeat' && 'Similar beats line up. Other songs blend normally. '}Albums in order stay gapless. The blend itself isn’t bit-perfect. If Direct is bit-perfect, everything outside the blend stays that way.</p>
     <Range label="Buffer" value={e.bufferMs} min={30} max={500} step={10} show={e.bufferMs + ' ms'} on={bufferMs => setEngine({ bufferMs })} />
     <section><h3>Music folders</h3>{folders.value.map(f => <div class="folder" key={f}><span title={f}>{f}</span><button class="bare" aria-label={`Remove ${f}`} title="Remove from library" onClick={() => act('removeFolder', { path: f })}><Icon n="x" s={14} /></button></div>)}<div class="actions"><button class="btn" onClick={() => act('addFolder')}>Add folder</button><button class="btn" onClick={() => act('rescan')}>Scan again</button></div></section>
+    {canDiscord.value && <section><h3>Discord</h3><Check label="Show what I am playing on my Discord profile" note="Sends the title, artist and album to the Discord app on this PC while music plays." value={prefs.value.discord} on={discord => setPrefs({ discord })} /></section>}
     <Version />
     {(notes.value.state === 'ready' || notes.value.parts.length > 0) && <section><h3>Game notes</h3><p>The networks that write notes for the game take 1.6 GB. Built with Autochart.</p><div class="actions"><button class="btn" onClick={() => act('notesRemove')}>Remove them</button><button class="btn" onClick={() => act('autochartSite')}>About Autochart</button></div></section>}
     <section><h3>Keyboard</h3><dl class="kbd">{[['Space', 'Play or pause'], ['← →', 'Skip 5 seconds'], ['Ctrl ← →', 'Previous or next track'], ['↑ ↓', 'Volume'], ['V', 'Next visualizer'], ['N', 'Next Milkdrop preset'], ['L', 'Lyrics on the display'], ['G', 'Play the song as a game'], ['F', 'Full screen'], ['M', 'Mini player'], ['Alt ← →', 'Back or forward'], ['Ctrl F', 'Search']].map(([k, d]) => <><dt>{k}</dt><dd>{d}</dd></>)}</dl></section></div>;

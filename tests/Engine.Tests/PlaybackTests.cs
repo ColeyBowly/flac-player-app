@@ -39,6 +39,25 @@ internal sealed class FakeSink(EndpointFormat format, int size = 257) : ISink
 public class PlaybackTests
 {
     [Fact]
+    public void CountdownPreparesTheFileButHoldsTheFirstSample()
+    {
+        using var fixture = new Fixtures();
+        var path = fixture.Generate("count", "sine=r=44100:f=500:d=0.9", "-ac 2 -sample_fmt s16");
+        var outline = new AudioFiles().Outline(path, default);
+        Assert.Equal(45, outline.Length);
+        Assert.All(outline, x => Assert.InRange(x, 55, 62));
+        var sink = new FakeSink(new(44100, 2, 16, 16));
+        using var player = new PlayerEngine(new(), (_, _) => sink);
+        long at = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2;
+        player.Play(new("game", path) { StartAt = at });
+        Assert.True(SpinWait.SpinUntil(() => player.Status.Signal != null, 2000));
+        Assert.Equal(0, sink.Count);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref sink.Count) > 0, 2000));
+        Assert.True(Stopwatch.GetTimestamp() >= at);
+        Assert.True(player.Status.Signal!.BitPerfect);
+    }
+
+    [Fact]
     public void GaplessLateReplacement()
     {
         using var fixture = new Fixtures();
