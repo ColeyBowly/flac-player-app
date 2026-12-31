@@ -7,7 +7,7 @@ using Windows.Media;
 
 namespace Faceplate.App;
 
-sealed class SettingsFile { public EngineSettings? Engine { get; set; } public JsonElement? Prefs { get; set; } public int[]? Bounds { get; set; } public bool Maximized { get; set; } public int[]? MiniAt { get; set; } }
+sealed class SettingsFile { public bool RecordHistory { get; set; } = true; public bool PauseMixes { get; set; } public EngineSettings? Engine { get; set; } public JsonElement? Prefs { get; set; } public int[]? Bounds { get; set; } public bool Maximized { get; set; } public int[]? MiniAt { get; set; } }
 sealed class SavedPlaylist { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public List<string> Paths { get; set; } = []; }
 sealed class PlaylistFile { public List<SavedPlaylist> Playlists { get; set; } = []; }
 
@@ -23,12 +23,19 @@ sealed partial class MainForm : Form
     readonly SemaphoreSlim _waveGate = new(2); CancellationTokenSource _closing = new();
     EngineSettings _cfg; VisualFeed? _feed; MediaKeys? _keys; string[] _args; bool _loaded, _mini, _full, _scanning, _scanAgain; Rectangle _normal; bool _wasMax; string _lastStatus = "";
     int _saveIn;
+    readonly Listening _history = new(Path.Combine(Store.Data, "listening.jsonl"));
+    readonly MixLibrary _mixes;
+    StreamNow? _lastListen;
+    bool _gaming;
     readonly Career _career = new();
     readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk;
 
     public MainForm(string[] args)
     {
         _args = args;
+        _history.WriteFailed += () => Toast("Could not save listening history. Check the available disk space.", true);
+        _mixes = new(Path.Combine(Store.Cache, "mixes-v1.jsonl"), _closing.Token);
+        _mixes.Pause(_settings.PauseMixes, false);
         // The first run starts quiet: direct output bypasses the Windows volume, so full scale could be very loud.
         // Direct is something to choose, because it silences every other program on the device.
         _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20, Mode = OutputMode.Shared };
@@ -107,7 +114,11 @@ sealed partial class MainForm : Form
     // ---- Messages to the page ----
     void Send(string type, object? value) { if (_desk != null && type is "library" or "queue" or "status" or "stream") _desk?.Send(type, value); if (_loaded) _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { t = type, v = value }, Store.Json)); }
     void Toast(string text, bool bad = false) => Send("toast", new { text, bad });
-    void PushLibrary() => Send("library", new { tracks = _library.Tracks, folders = _library.Folders });
+    void PushLibrary()
+    {
+        _mixes.Update(_library.Tracks);
+        Send("library", new { tracks = _library.Tracks, folders = _library.Folders });
+    }
     void PushLists() => Send("playlists", _lists.Playlists.Select(p => new { id = p.Id, name = p.Name, tracks = p.Paths.Select(x => _library.ByPath(x)?.Id).Where(i => i != null) }));
     void PushDevices() => Send("devices", _engine.GetDevices());
     void PushWindow() => Send("window", new { mini = _mini, full = _full, maximized = WindowState == FormWindowState.Maximized });
@@ -116,9 +127,28 @@ sealed partial class MainForm : Form
         if (!_loaded) return;
         var s = _engine.Status; var on = s.State == PlayState.Playing;
         if (on && !_localWas && _streamActive) { _streamActive = false; if (_stream.Now is { Playing: true }) _ = _stream.Press("pause"); PushStream(); }
+        if (_settings.RecordHistory) Listen(s);
         _localWas = on; var json = JsonSerializer.Serialize(s with { PositionSec = Math.Floor(s.PositionSec) }, Store.Json);
         if (json == _lastStatus) return; _lastStatus = json;
         Send("status", s); _keys?.Show(_queue.Current, s.State);
+    }
+
+    void Listen(EngineStatus s)
+    {
+        if (_streamActive && _stream.Now is { } n)
+        {
+            // Use fresh service readings, not the extrapolated display clock during buffering.
+            if (ReferenceEquals(n, _lastListen)) return;
+            _lastListen = n;
+            const string prefix = "https://media.faceplate/spotify/";
+            var art = n.Art.StartsWith(prefix, StringComparison.Ordinal) ? "s:" + n.Art[prefix.Length..] : null;
+            _history.Observe(new(n.Title, n.Artist, n.Album, _stream.Key, art), $"{_stream.Key}|{n.Artist}|{n.Title}", n.Playing, n.Position, n.Duration, DateTime.Now, Environment.TickCount64);
+            return;
+        }
+        _lastListen = null;
+        if (s.State != PlayState.Stopped && _queue.Playing(s.TrackId) is { } t)
+            _history.Observe(new(t.Title, t.Artist, t.Album, "local", t.Art, t.AlbumArtist), s.TrackId, s.State == PlayState.Playing, s.PositionSec, s.DurationSec > 0 ? s.DurationSec : t.Dur, DateTime.Now, Environment.TickCount64);
+        else _history.Observe(null, null, false, 0, 0, DateTime.Now, Environment.TickCount64);
     }
 
     // ---- Spotify and Apple Music ----
@@ -185,6 +215,7 @@ sealed partial class MainForm : Form
         switch (m)
         {
             case "init":
+                _gaming = false; _mixes.Pause(_settings.PauseMixes, false);
                 _loaded = true; _lastStatus = ""; _feed!.Post(_web.CoreWebView2);
                 PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); PushStream(); Watch(); _ = ScanAsync();
                 Send("notes", _notes.View); PushScreens(); SetDesk(); Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
@@ -199,7 +230,7 @@ sealed partial class MainForm : Form
                 var old = _cfg; _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _direct?.Configure(ForEngine(_cfg)); _saveIn = 4;
                 if (old.Mode != _cfg.Mode || old.DeviceId != _cfg.DeviceId) { if (_cfg.Mode != OutputMode.Exclusive) StopPassing(); RetryPassing(); } return null;
             }
-            case "playTracks": _queue.PlayTracks(Ids("ids"), Int("start"), Bool("shuffle") ? true : null); return null;
+            case "playTracks": _queue.PlayTracks(Ids("ids"), Int("start"), Bool("shuffle") ? true : Bool("ordered") ? false : null); return null;
             case "enqueue": _queue.Enqueue(Ids("ids"), Bool("next"), a.TryGetProperty("at", out var at) ? at.GetInt32() : null); return null;
             case "playQ": _queue.Start(Int("q")); return null;
             case "removeQ": _queue.Remove(Ids("qs").ToHashSet()); return null;
@@ -271,6 +302,20 @@ sealed partial class MainForm : Form
             case "verify": { var t = Find(); return await Task.Run(() => _files.Verify(t.Path, _closing.Token)); }
             case "reveal": System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Find().Path}\""); return null;
             case "addToPlaylists": return AddToPlaylists(Ids("ids"), a.GetProperty("to").Deserialize<string[]>() ?? [], a.GetProperty("create").GetString());
+            case "history": return new { recording = _settings.RecordHistory, review = await _history.Read(Int("year")) };
+            case "recordHistory":
+                _settings.RecordHistory = Bool("on"); _history.End(); SaveAll(); return true;
+            case "clearHistory": _history.Clear(); return true;
+            case "saveReview":
+                if (SaveAs("Faceplate " + Str("period") + ".png", "PNG image|*.png") is { } output)
+                {
+                    await File.WriteAllBytesAsync(output, Convert.FromBase64String(Str("png"))); Toast("Picture saved");
+                }
+                return null;
+            case "mixProgress": return _mixes.Progress;
+            case "mixGame": _gaming = Bool("on"); _mixes.Pause(_settings.PauseMixes, _gaming); return null;
+            case "pauseMixes": _settings.PauseMixes = Bool("on"); _mixes.Pause(_settings.PauseMixes, _gaming); SaveAll(); return _mixes.Progress;
+            case "makeMix": return await _mixes.Make(Str("kind"), Ids("ids").ToHashSet());
             case "savePlaylist": return SavePlaylist(a.GetProperty("playlist"));
             case "deletePlaylist": _lists.Playlists.RemoveAll(p => p.Id == Str("id")); SaveLists(); return null;
             case "importPlaylist": await ImportPlaylist(); return null;
@@ -395,7 +440,7 @@ sealed partial class MainForm : Form
     {
         if (_mini) _settings.MiniAt = [Left, Top];
         if (_passing != null && _stream.Now?.From == "app") Task.Run(() => _stream.Press("pause")).Wait(500); // it would play on with nobody passing its sound along
-        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _desk?.Close(); _desk?.Dispose(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
+        _history.End(); SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _desk?.Close(); _desk?.Dispose(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
         if (_reopen || AutoUpdate && e.CloseReason == CloseReason.UserClosing) _updates.Install(_reopen);
     }
 

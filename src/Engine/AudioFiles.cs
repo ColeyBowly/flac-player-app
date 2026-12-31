@@ -256,6 +256,41 @@ public sealed class AudioFiles : IAudioFiles
         return o;
     }
 
+    /// <summary>Bounded mono excerpts for library analysis, independent of playback. Check between decoder blocks.</summary>
+    public float[] Excerpts(string path, int rate, Action check)
+    {
+        using var d = Decoder.Open(path);
+        int hz = d.Format.SampleRate, ch = d.Format.Channels;
+        int sections = d.Duration >= 60 ? 3 : 1, seconds = sections == 3 ? 16 : 60;
+        var result = new float[rate * seconds * sections]; var raw = new int[16384]; int length = 0;
+        for (int section = 0; section < sections; section++)
+        {
+            check();
+            if (sections > 1) d.Seek((long)((d.Duration * (.2 + .3 * section) - seconds / 2) * hz));
+            int phase = 0, count = 0, end = length + seconds * rate; double sum = 0;
+            while (length < end)
+            {
+                check(); var n = d.Read(raw); if (n == 0) break;
+                for (int i = 0; i < n && length < end; i++)
+                {
+                    for (int c = 0; c < Math.Min(2, ch); c++)
+                    {
+                        int bits = raw[i * ch + c];
+                        float sample = d.Format.IsFloat ? BitConverter.Int32BitsToSingle(bits) : bits / 2147483648f;
+                        if (float.IsFinite(sample)) sum += sample;
+                        count++;
+                    }
+                    phase += rate;
+                    if (phase < hz) continue;
+                    while (phase >= hz && length < end) { result[length++] = (float)(sum / count); phase -= hz; }
+                    sum = count = 0;
+                }
+            }
+        }
+        Array.Resize(ref result, length);
+        return result;
+    }
+
     public VerifyResult Verify(string path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

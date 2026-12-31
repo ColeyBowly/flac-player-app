@@ -17,9 +17,10 @@ export function openGame() {
   if (stream.value.active) return say(`The game reads the whole song before you play, so it needs one of your own files. ${SERVICES[stream.value.service]} only sends the sound as it plays.`, true);
   const t = current.value; if (!t) return say('Pick a song first, then start the game');
   if (t.dur > 900) return say('The game works with songs up to 15 minutes long', true);
+  act('mixGame', { on: true });
   tab.value = 'local'; game.value = t;
 }
-export const closeGame = () => (game.value = null);
+export function closeGame() { if (game.value) act('mixGame', { on: false }); game.value = null; }
 const setGame = (g: Partial<GamePrefs>) => setPrefs({ game: { ...prefs.value.game, ...g } });
 const bestKey = (t: Track, level: number, g: GamePrefs) => `${t.artist}|${t.title}|${Math.round(t.dur)}|${level}${g.strum ? 's' : ''}${g.part === 'everything' ? '' : '|' + g.part}`;
 const PARTS: [Part, string, string][] = [['everything', 'Everything', 'Follows whatever stands out in the whole song'], ['guitar', 'Guitar', 'The lead and rhythm guitar, or keys where there is none'], ['bass', 'Bass', 'The bass line'], ['drums', 'Drums', 'Kick, snare, toms and cymbals each have a target'], ['vocals', 'Vocals', 'Every sung syllable, higher notes to the right']];
