@@ -23,7 +23,7 @@ sealed partial class MainForm : Form
     readonly SemaphoreSlim _waveGate = new(2); CancellationTokenSource _closing = new();
     EngineSettings _cfg; VisualFeed? _feed; MediaKeys? _keys; string[] _args; bool _loaded, _mini, _full, _scanning, _scanAgain; Rectangle _normal; bool _wasMax; string _lastStatus = "";
     int _saveIn;
-    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env;
+    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk;
 
     public MainForm(string[] args)
     {
@@ -102,7 +102,7 @@ sealed partial class MainForm : Form
     }
 
     // ---- Messages to the page ----
-    void Send(string type, object? value) { if (_loaded) _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { t = type, v = value }, Store.Json)); }
+    void Send(string type, object? value) { if (_desk != null && type is "library" or "queue" or "status" or "stream") _desk?.Send(type, value); if (_loaded) _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { t = type, v = value }, Store.Json)); }
     void Toast(string text, bool bad = false) => Send("toast", new { text, bad });
     void PushLibrary() => Send("library", new { tracks = _library.Tracks, folders = _library.Folders });
     void PushLists() => Send("playlists", _lists.Playlists.Select(p => new { id = p.Id, name = p.Name, tracks = p.Paths.Select(x => _library.ByPath(x)?.Id).Where(i => i != null) }));
@@ -142,6 +142,20 @@ sealed partial class MainForm : Form
         switch (what) { case "toggle": _queue.Toggle(); break; case "stop": _queue.Stop(); break; case "next": _queue.Next(); break; case "prev": _queue.Prev(); break; case "seek": _queue.Seek(at); break; }
     }
 
+    // ---- The visualizer on the desktop ----
+    void PushScreens() => Send("screens", Screen.AllScreens.Select((s, i) => new { id = s.DeviceName, name = $"Screen {i + 1}{(s.Primary ? ", main" : "")} ({s.Bounds.Width} x {s.Bounds.Height})" }));
+    /// <summary>Opens, moves or closes the desktop's window to match the settings.</summary>
+    void SetDesk()
+    {
+        var want = _settings.Prefs is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("desk", out var d) && d.TryGetProperty("screen", out var v) ? v.GetString() ?? "" : ""; if ((_desk?.Where ?? "") == want || _env is null) return;
+        if (_desk is { } old) { _desk = null; old.Close(); old.Dispose(); } if (want == "") { SeeFeed(); return; }
+        var desk = _desk = new Desk(want, async (m, a) => m switch { "init" => new { prefs = _settings.Prefs, engine = _cfg }, "lyrics" => await Dispatch(m, a), _ => null }, v => { _feed!.Post(v); _lastStatus = ""; PushLibrary(); Send("queue", _queue.View); PushStatus(); PushStream(); });
+        desk.Rested += SeeFeed; desk.Lost += () => Ui(async () => { if (_desk != desk) return; _desk = null; desk.Dispose(); await Task.Delay(3000); if (_loaded) SetDesk(); });
+        _ = OpenDesk(desk); SeeFeed();
+    }
+    async Task OpenDesk(Desk desk) { try { await desk.Open(_env!); } catch (Exception e) when (e is InvalidOperationException or COMException or ObjectDisposedException) { Store.Log($"Desktop: {e.Message}"); if (_desk == desk) Toast("The visualizer could not be put on the desktop.", true); } }
+    void SeeFeed() { if (_feed != null) _feed.Visible = WindowState != FormWindowState.Minimized || _desk is { Resting: false }; }
+
     bool AutoUpdate => !(_settings.Prefs is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("autoUpdate", out var v) && v.ValueKind == JsonValueKind.False);
     void LookForUpdate(bool asked) { if (asked || AutoUpdate) _ = Task.Run(() => _updates.Check(true, _closing.Token)); }
 
@@ -170,12 +184,12 @@ sealed partial class MainForm : Form
             case "init":
                 _loaded = true; _lastStatus = ""; _feed!.Post(_web.CoreWebView2);
                 PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); PushStream(); Watch(); _ = ScanAsync();
-                Send("notes", _notes.View); Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
+                Send("notes", _notes.View); PushScreens(); SetDesk(); Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
                 if (_args.Length > 0) { var files = _args; _args = []; _ = OpenFiles(files); }
                 return new { prefs = _settings.Prefs, engine = _cfg };
             case "updateCheck": LookForUpdate(true); return null;
             case "updateNow": if (!Updates.IsInstalled) { OpenWeb($"https://github.com/{Updates.Project}/releases/latest"); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
-            case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; return null;
+            case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; SetDesk(); _desk?.Send("prefs", _settings.Prefs); return null;
             case "configure":
             {
                 var old = _cfg; _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _direct?.Configure(ForEngine(_cfg)); _saveIn = 4;
@@ -366,7 +380,7 @@ sealed partial class MainForm : Form
     {
         if (_mini) _settings.MiniAt = [Left, Top];
         if (_passing != null && _stream.Now?.From == "app") Task.Run(() => _stream.Press("pause")).Wait(500); // it would play on with nobody passing its sound along
-        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
+        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _desk?.Close(); _desk?.Dispose(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
         if (_reopen || AutoUpdate && e.CloseReason == CloseReason.UserClosing) _updates.Install(_reopen);
     }
 
@@ -409,7 +423,7 @@ sealed partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Corners(true); var m = new Margins { Bottom = 1 }; DwmExtendFrameIntoClientArea(Handle, ref m); SetWindowPos(Handle, 0, 0, 0, 0, 0, 0x27); }
     void Remember() { if (_loaded && !_full && !_mini && WindowState == FormWindowState.Normal && Width > 100) { _normal = Bounds; _saveIn = 4; } }
     protected override void OnMove(EventArgs e) { base.OnMove(e); Remember(); }
-    protected override void OnResize(EventArgs e) { base.OnResize(e); Remember(); if (_feed != null) _feed.Visible = WindowState != FormWindowState.Minimized; if (_loaded) PushWindow(); }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Remember(); SeeFeed(); if (_loaded) PushWindow(); }
 
     protected override void WndProc(ref Message m)
     {
@@ -432,7 +446,7 @@ sealed partial class MainForm : Form
                 var fit = Screen.FromRectangle(Rectangle.FromLTRB(r[0], r[1], r[2], r[3])).WorkingArea; int w = r[2] - r[0], h = r[3] - r[1]; if (w > fit.Width || h > fit.Height) { w = (int)(w * Math.Min(1, scale)); h = (int)(h * Math.Min(1, scale)); }
                 Bounds = new(r[0], r[1], Math.Min(w, fit.Width), Math.Min(h, fit.Height)); return;
         }
-        base.WndProc(ref m);
+        base.WndProc(ref m); if (m.Msg == 0x7E && _loaded) BeginInvoke(() => { PushScreens(); _desk?.Place(); }); // WM_DISPLAYCHANGE
     }
 #pragma warning disable CS0649 // filled in by Windows
     struct MinMax { public Point Reserved, MaxSize, MaxPos, MinTrack, MaxTrack; }

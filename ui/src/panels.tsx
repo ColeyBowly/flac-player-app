@@ -3,6 +3,7 @@ import { reporting } from './report';
 import { SERVICES, stream, act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setTheme, setVis, side, status, theme, update, notes } from './state';
 import { parseTheme, presets, scenes, type Theme } from './theme';
 import { Icon } from './icons';
+import { DeskSettings } from './desk';
 import { openMenu, newPlaylist, trackMenu } from './menu';
 import { visuals } from './vis';
 import { loadMilkdrop, milkNow } from './vis/milkdrop';
@@ -65,7 +66,7 @@ function Visuals() {
       <p class="note">Some Milkdrop presets flash quickly.</p></>}
     <Check label="Match the theme" note="The sculpted themes each bring their own visualizer. Faceplate remembers the one you pick for each theme." value={prefs.value.visByTheme} on={visByTheme => setPrefs({ visByTheme })} />
     <Choice label="Frame rate" value={String(o.fps)} options={[['0', 'Match screen'], ['60', '60'], ['30', '30']]} on={v => setVis({ fps: +v })} />
-    <div class="actions"><button class="btn go" onClick={() => act('window', { cmd: 'full' })}>Full screen</button></div></div>;
+    <div class="actions"><button class="btn go" onClick={() => act('window', { cmd: 'full' })}>Full screen</button></div><DeskSettings /></div>;
 }
 
 const Color = ({ label, value, on }: { label: string; value: string; on: (v: string) => void }) => <label class="swatch"><input type="color" value={value} onInput={e => on(e.currentTarget.value)} /><span>{label}</span></label>;

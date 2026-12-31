@@ -4,7 +4,7 @@ import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import './scenes.css';
 import { dropFiles, live } from './bridge';
-import { act, step, tab, full, maximized, mini, start, toast, update, prefs, say, setPrefs } from './state';
+import { act, desk, step, tab, full, maximized, mini, start, toast, update, prefs, say, setPrefs } from './state';
 import { Icon } from './icons';
 import { Menu } from './menu';
 import { Deck, Glass, nextPreset, nudgeVolume, Seek, stepVisual } from './glass';
@@ -14,6 +14,7 @@ import { ReportBug } from './report';
 import { AddToPlaylists } from './add';
 import { closeGame, game, openGame } from './game';
 import { Side } from './panels';
+import { Desk } from './desk';
 
 const win = (cmd: string) => act('window', { cmd });
 function Title() {
@@ -66,6 +67,6 @@ function App() {
   </div>;
 }
 const root = document.getElementById('app')!;
-start(); render(<App />, root);
+start(); render(desk ? <Desk /> : <App />, root);
 // Take the first focus ourselves, or the window would open with a ring around its first button.
 root.tabIndex = -1; root.focus();

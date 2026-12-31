@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { computed, effect, signal } from '@preact/signals';
 import { call, live } from './bridge';
-import { act, current, fmtTime, full, mini, prefs, ready, setPrefs, side, stream, tab, type Track } from './state';
+import { act, current, desk, fmtTime, full, mini, prefs, ready, setPrefs, side, stream, tab, type Track } from './state';
 
 interface Sheet { state: 'found' | 'instrumental' | 'missing' | 'offline'; lines: { t: number; text: string }[] | null; plain: string | null; from: string }
 const sheet = signal<{ key: string; busy: boolean; got: Sheet | null }>({ key: '', busy: false, got: null });
@@ -14,7 +14,7 @@ const heard = () => live.position - lag() + shift.value;
 const lineAt = (l: { t: number }[], at: number) => { let a = 0, b = l.length; while (a < b) { const m = (a + b) >> 1; if (l[m].t <= at) a = m + 1; else b = m; } return a - 1; };
 
 let timer = 0;
-const wanted = computed(() => ready.value && (prefs.value.lyricShow || side.value === 'lyrics')), key = computed(() => keyOf(current.value)), online = computed(() => prefs.value.lyricOnline);
+const wanted = computed(() => ready.value && (desk ? prefs.value.desk.words : prefs.value.lyricShow || side.value === 'lyrics')), key = computed(() => keyOf(current.value)), online = computed(() => prefs.value.lyricOnline);
 function fetchNow(again: boolean) {
   const t = current.peek(), k = keyOf(t); if (!t) return;
   sheet.value = { key: k, busy: true, got: null };
@@ -41,7 +41,7 @@ function useLine() {
 
 /** The line being sung, over the visualizer. */
 export function Words() {
-  const { lines, at } = useLine(); if (!lines || !prefs.value.lyricShow || mini.value) return null;
+  const { lines, at } = useLine(); if (!lines || !(desk ? prefs.value.desk.words : prefs.value.lyricShow) || mini.value) return null;
   const now = lines[at]?.text, next = lines[at + 1], soon = !!next?.text && (full.value || tab.value === 'local');
   if (!now && !(soon && next.t - heard() < 6)) return null;
   return <div class="words" aria-hidden="true"><div key={at}>{now && <p>{now}</p>}{soon ? <small>{next.text}</small> : null}</div></div>;

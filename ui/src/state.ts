@@ -24,12 +24,12 @@ export interface VisPrefs { id: string; gain: number; fall: number; bars: number
 /** pads: for each controller that was set up by hand, its five frets, strum up and down, and the power button. */
 export type Part = 'everything' | 'guitar' | 'bass' | 'drums' | 'vocals';
 export interface GamePrefs { part: Part; pads: Record<string, number[]>; level: number; speed: number; shift: number; video: number; lefty: boolean; camera: number; strum: boolean; keys: string[]; best: Record<string, { score: number; stars: number }> }
-export interface Prefs { game: GamePrefs; themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean; visByTheme: boolean; themeVis: Record<string, string>; lyricShow: boolean; lyricOnline: boolean; lyricShift: Record<string, number>; autoUpdate: boolean }
+export interface Prefs { game: GamePrefs; themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean; visByTheme: boolean; themeVis: Record<string, string>; lyricShow: boolean; lyricOnline: boolean; lyricShift: Record<string, number>; autoUpdate: boolean; desk: { screen: string; title: boolean; words: boolean } }
 export type Side = 'queue' | 'lyrics' | 'eq' | 'visual' | 'theme' | 'settings';
 export type View = { kind: 'albums' } | { kind: 'artists' } | { kind: 'tracks' } | { kind: 'playlists' } | { kind: 'album'; key: string } | { kind: 'artist'; name: string } | { kind: 'playlist'; id: string };
 
 export const defaultPrefs: Prefs = {
-  themeId: 'silverface', custom: [], glassHeight: 270, sideWidth: 360, eqPresets: [], miniTop: true, visByTheme: true, themeVis: {}, lyricShow: true, lyricOnline: true, lyricShift: {}, autoUpdate: true,
+  themeId: 'silverface', custom: [], glassHeight: 270, sideWidth: 360, eqPresets: [], miniTop: true, visByTheme: true, themeVis: {}, lyricShow: true, lyricOnline: true, lyricShift: {}, autoUpdate: true, desk: { screen: '', title: true, words: false },
   game: { part: 'everything', pads: {}, level: 1, speed: 1, shift: 0, video: 0, lefty: false, camera: .3, strum: false, keys: ['a', 's', 'j', 'k', 'l'], best: {} },
   vis: { id: 'spectrum', gain: 1, fall: 0.5, bars: 64, detail: 0.5, milkSecs: 25, milkPreset: '', fps: 0 },
 };
@@ -57,6 +57,9 @@ export const SERVICES: Record<Service, string> = { spotify: 'Spotify', apple: 'A
 export const stream = signal<{ service: Service; active: boolean; now: StreamNow | null; direct: boolean; park: boolean; signal: Status['signal']; underruns: number }>({ service: 'spotify', active: false, now: null, direct: false, park: false, signal: null, underruns: 0 });
 export const update = signal<{ state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'; version: string; next: string | null; notes: string | null; progress: number; problem: string | null; installed: boolean }>({ state: 'idle', version: '', next: null, notes: null, progress: 0, problem: null, installed: false });
 export const tab = signal<'local' | Service>('local');
+/** This page is the one behind the desktop icons. It shows what the player's own page tells it, and never saves anything. */
+export const desk = location.search === '?desk', resting = signal(false);
+export const screens = signal<{ id: string; name: string }[]>([]);
 export const mini = signal(false);
 export const full = signal(false);
 export const maximized = signal(false);
@@ -87,7 +90,7 @@ export async function act<T = any>(m: string, a: Record<string, unknown> = {}): 
 
 let prefTimer = 0;
 export function setPrefs(p: Partial<Prefs>) {
-  prefs.value = { ...prefs.value, ...p };
+  if (desk) return; prefs.value = { ...prefs.value, ...p };
   clearTimeout(prefTimer); prefTimer = window.setTimeout(() => act('savePrefs', { prefs: prefs.value }), 300);
 }
 export const setVis = (v: Partial<VisPrefs>) => setPrefs({ vis: { ...prefs.value.vis, ...v } });
@@ -128,6 +131,10 @@ on('toast', v => say(v.text, v.bad));
 on('stream', v => (stream.value = v));
 on('window', v => batch(() => { mini.value = v.mini; full.value = v.full; maximized.value = v.maximized; }));
 on('engine', v => (engine.value = v));
+on('screens', v => (screens.value = v));
+on('rest', v => (resting.value = v));
+const whole = (p: any): Prefs => ({ ...defaultPrefs, ...p, vis: { ...defaultPrefs.vis, ...p.vis }, desk: { ...defaultPrefs.desk, ...p.desk }, game: { ...defaultPrefs.game, video: p.game?.shift ?? 0, ...p.game } });
+on('prefs', v => (prefs.value = whole(v)));
 
 // Back and forward through the library, like a browser.
 let past: View[] = [view.peek()], at = 0, stepping = false;
@@ -150,7 +157,7 @@ export async function start() {
   });
   const init = await act('init');
   if (init) batch(() => {
-    if (init.prefs) prefs.value = { ...defaultPrefs, ...init.prefs, vis: { ...defaultPrefs.vis, ...init.prefs.vis }, game: { ...defaultPrefs.game, video: init.prefs.game?.shift ?? 0, ...init.prefs.game } };
+    if (init.prefs) prefs.value = whole(init.prefs);
     engine.value = init.engine;
   });
   ready.value = true;
