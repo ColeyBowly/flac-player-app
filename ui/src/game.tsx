@@ -1,10 +1,10 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Career, Practice, Stars, clock, unlock, type Entry } from './gamePanels';
+import { Career, Practice, Stars, clock, unlock, withOlder, type Entry } from './gamePanels';
 import { practiceChart, type Loop } from './practice';
 import { Stage } from './stage';
 import { live } from './bridge';
-import { act, artUrl, current, currentQ, pal, playing, prefs, say, setPrefs, status, stream, SERVICES, tab, splitting, notes, type GamePrefs, type Part, type Track } from './state';
+import { act, artUrl, current, currentQ, pal, playing, prefs, say, setPrefs, status, stream, SERVICES, tab, tracks, splitting, notes, type GamePrefs, type Part, type Track } from './state';
 import { LANES, LEVELS, Neck, Round, type Chart } from './highway';
 import type { Audio } from './vis/audio';
 
@@ -47,7 +47,7 @@ export function Game({ audio }: { audio: Audio }) {
     const old = o.best[bestKey(t, level, o)], run = rows.find(e => e.id === t.id && e.result.part === o.part && e.result.level === level)?.result;
     return run && (!old || run.score >= old.score) ? run : old;
   };
-  const refresh = () => act<Entry[]>('career').then(v => { if (here.current && v) setRows(v); });
+  const refresh = () => act<Entry[]>('career').then(v => { if (here.current && v) setRows(withOlder(v, prefs.peek().game.best, tracks.peek())); });
   const score = useRef<HTMLElement>(null), times = useRef<HTMLElement>(null), streak = useRef<HTMLElement>(null), fuel = useRef<HTMLElement>(null), hint = useRef<HTMLElement>(null), bar = useRef<HTMLElement>(null), count = useRef<HTMLDivElement>(null);
   // Everything the frame loop and the keys share. Not state, since it changes hundreds of times a second.
   const m = useRef({ practice: null as ReturnType<typeof practiceChart> | null, total, tune: null as Tune | null, taps: [] as number[], back: 'menu' as Phase, phase: 'menu' as Phase, now: 0, last: 0, round: null as Round | null, asked: false, wait: 0, stuck: 0, started: false, auto: false, neck: null as Neck | null, pads: {} as Record<string, Set<number>>, axes: {} as Record<string, readonly number[]>, whammy: 0, padded: false, setup: -1, made: [] as number[], bind: -1, end: 0, chart: null as Chart | null }).current;

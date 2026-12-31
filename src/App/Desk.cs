@@ -11,12 +11,12 @@ namespace Faceplate.App;
 /// </summary>
 sealed partial class Desk : Form
 {
-    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black }; readonly Func<string, JsonElement, Task<object?>> _ask; readonly Action<CoreWebView2> _ready; readonly System.Windows.Forms.Timer _look = new() { Interval = 700 };
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black }; readonly Func<string, JsonElement, Task<object?>> _ask; readonly Action<CoreWebView2> _prepare, _ready; readonly System.Windows.Forms.Timer _look = new() { Interval = 700 };
     public string Where { get; } bool _loaded, _closing; public bool Resting { get; private set; } public event Action? Rested; public event Action? Lost;
 
-    public Desk(string screen, Func<string, JsonElement, Task<object?>> ask, Action<CoreWebView2> ready)
+    public Desk(string screen, Func<string, JsonElement, Task<object?>> ask, Action<CoreWebView2> prepare, Action<CoreWebView2> ready)
     {
-        Where = screen; _ask = ask; _ready = ready; Text = "Faceplate desktop"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; BackColor = Color.Black; Controls.Add(_web);
+        Where = screen; _ask = ask; _prepare = prepare; _ready = ready; Text = "Faceplate desktop"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; BackColor = Color.Black; Controls.Add(_web);
         Bounds = Target.Bounds; _look.Tick += (_, _) => Look();
     }
     Screen Target => Screen.AllScreens.FirstOrDefault(s => s.DeviceName == Where) ?? Screen.PrimaryScreen!;
@@ -27,7 +27,7 @@ sealed partial class Desk : Form
     {
         Show(); Place(); await _web.EnsureCoreWebView2Async(env); if (_closing) return; var v = _web.CoreWebView2; v.Settings.AreDefaultContextMenusEnabled = v.Settings.AreDevToolsEnabled = v.Settings.IsStatusBarEnabled = false; v.IsMuted = true;
         v.SetVirtualHostNameToFolderMapping("faceplate.example", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
-        v.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://faceplate.example/")) e.Cancel = true; }; v.NewWindowRequested += (_, e) => e.Handled = true;
+        _prepare(v); v.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://faceplate.example/")) e.Cancel = true; }; v.NewWindowRequested += (_, e) => e.Handled = true;
         v.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) try { BeginInvoke(() => { _loaded = false; v.Reload(); }); } catch (InvalidOperationException) { } };
         v.WebMessageReceived += async (_, e) =>
         {

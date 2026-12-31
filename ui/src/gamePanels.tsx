@@ -7,6 +7,16 @@ import './gamePanels.css';
 export interface Result { part: Part; level: number; score: number; accuracy: number; streak: number; stars: number; fullCombo: boolean }
 export interface Entry { id: number; title: string; artist: string; result: Result }
 export const Stars = ({ n, big }: { n: number; big?: boolean }) => <div class={'stars' + (big ? ' big' : '')} role="img" aria-label={`${n} of 5 stars`}>{[0, 1, 2, 3, 4].map(i => <i key={i} class={i < n ? 'on' : ''}>★</i>)}</div>;
+/** Best runs from before there was a career, which only kept a score and stars. */
+export function withOlder(rows: Entry[], best: GamePrefs['best'], tracks: Track[]): Entry[] {
+  const songs = new Map(tracks.map(t => [`${t.artist}|${t.title}|${Math.round(t.dur)}`, t])), out = new Map(rows.map(r => [`${r.id}|${r.result.part}|${r.result.level}`, r]));
+  for (const [key, was] of Object.entries(best)) {
+    const m = /^(.*\|\d+)\|([0-3])s?(?:\|(guitar|bass|drums|vocals))?$/.exec(key), t = m && songs.get(m[1]); if (!t) continue;
+    const part = (m![3] ?? 'everything') as Part, level = +m![2], at = `${t.id}|${part}|${level}`, now = out.get(at)?.result;
+    if (!now || now.score < was.score) out.set(at, { id: t.id, title: t.title, artist: t.artist, result: { part, level, score: was.score, stars: Math.max(was.stars, now?.stars ?? 0), accuracy: now?.accuracy ?? -1, streak: now?.streak ?? 0, fullCombo: now?.fullCombo ?? false } });
+  }
+  return [...out.values()];
+}
 const gems = ['Classic', 'Halo', 'Tile', 'Prism', 'Bolt'], roads = ['Timber', 'Circuit', 'Velvet', 'Ice', 'Orbit'];
 export const unlock = [0, 3, 8, 16, 30];
 export function Career({ rows, prefs, change, back }: { rows: Entry[]; prefs: GamePrefs; change: (p: Partial<GamePrefs>) => void; back: () => void }) {
@@ -24,7 +34,7 @@ export function Career({ rows, prefs, change, back }: { rows: Entry[]; prefs: Ga
       {!rows.length && <p>Finish a song to earn your first stars. Each instrument and difficulty has its own best run.</p>}
       {[...rows].sort((a, b) => b.result.score - a.result.score).map(({ id, title, artist, result: r }) =>
         <div class="run" key={id + r.part + r.level}><div><strong>{title}</strong><p>{artist}</p></div>
-          <div><span>{LEVELS[r.level]} · {r.part}</span><p>{(r.accuracy * 100).toFixed(1)}% · {r.streak} streak{r.fullCombo && ' · Full combo'}</p></div>
+          <div><span>{LEVELS[r.level]} · {r.part}</span><p>{r.accuracy < 0 ? 'An earlier best' : `${(r.accuracy * 100).toFixed(1)}% · ${r.streak} streak${r.fullCombo ? ' · Full combo' : ''}`}</p></div>
           <div><strong>{r.score.toLocaleString('en-US')}</strong><Stars n={r.stars} /></div></div>)}
     </div>
     <footer><button class="btn go" onClick={back}>Back to song</button></footer>

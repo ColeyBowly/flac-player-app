@@ -79,8 +79,7 @@ sealed partial class MainForm : Form
         s.AreDefaultContextMenusEnabled = s.AreBrowserAcceleratorKeysEnabled = s.IsZoomControlEnabled = s.IsStatusBarEnabled = s.IsPinchZoomEnabled = s.IsSwipeNavigationEnabled = s.IsGeneralAutofillEnabled = false;
         s.AreDevToolsEnabled = false; s.IsNonClientRegionSupportEnabled = true;
         v.SetVirtualHostNameToFolderMapping("faceplate.example", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
-        v.AddWebResourceRequestedFilter("https://media.faceplate/*", CoreWebView2WebResourceContext.All);
-        v.WebResourceRequested += (_, e) => Serve(env, e);
+        ServeMedia(v);
         v.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://faceplate.example/")) e.Cancel = true; };
         v.NewWindowRequested += (_, e) => e.Handled = true;
         v.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
@@ -92,6 +91,7 @@ sealed partial class MainForm : Form
         _tick.Start(); _updates.Changed += () => Ui(() => Send("update", _updates.View)); _notes.Changed += () => Ui(() => Send("notes", _notes.View)); _lookAgain.Tick += (_, _) => LookForUpdate(false); _lookAgain.Start();
     }
 
+    void ServeMedia(CoreWebView2 v) { v.AddWebResourceRequestedFilter("https://media.faceplate/*", CoreWebView2WebResourceContext.All); v.WebResourceRequested += (_, e) => Serve(_env!, e); }
     void Serve(CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var p = new Uri(e.Request.Uri).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
@@ -182,7 +182,7 @@ sealed partial class MainForm : Form
     {
         var want = _settings.Prefs is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("desk", out var d) && d.TryGetProperty("screen", out var v) ? v.GetString() ?? "" : ""; if ((_desk?.Where ?? "") == want || _env is null) return;
         if (_desk is { } old) { _desk = null; old.Close(); old.Dispose(); } if (want == "") { SeeFeed(); return; }
-        var desk = _desk = new Desk(want, async (m, a) => m switch { "init" => new { prefs = _settings.Prefs, engine = _cfg }, "lyrics" => await Dispatch(m, a), _ => null }, v => { _feed!.Post(v); _lastStatus = ""; PushLibrary(); Send("queue", _queue.View); PushStatus(); PushStream(); });
+        var desk = _desk = new Desk(want, async (m, a) => m switch { "init" => new { prefs = _settings.Prefs, engine = _cfg }, "lyrics" => await Dispatch(m, a), _ => null }, ServeMedia, v => { _feed!.Post(v); _lastStatus = ""; PushLibrary(); Send("queue", _queue.View); PushStatus(); PushStream(); });
         desk.Rested += SeeFeed; desk.Lost += () => Ui(async () => { if (_desk != desk) return; _desk = null; desk.Dispose(); await Task.Delay(3000); if (_loaded) SetDesk(); });
         _ = OpenDesk(desk); SeeFeed();
     }
