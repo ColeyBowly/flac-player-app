@@ -51,7 +51,14 @@ export async function poster(r: Review, period: string) {
   });
   const rows = [['Top song', r.tracks[0]], ['Top artist', r.artists[0]], ['Top album', r.albums[0]]] as const;
   const visible = rows.filter(([, item]) => item);
-  if (visible.length) {
+  if (r.songs === 1 && r.tracks.length) {
+    const song = r.tracks[0];
+    g.fillStyle = glass; g.fillRect(72, 796, 936, 444); disc(673, 1018, 203);
+    await tile(song, 201, 818, 400);
+    text('ON THE TURNTABLE', 72, 1322, 31, color('ink2'));
+    text(song.name, 68, 1424, 78, ink);
+    text([song.by, r.albums[0]?.name].filter(Boolean).join('  /  '), 72, 1505, 42, color('ink2'), 936, 500);
+  } else if (visible.length) {
     const step = 802 / visible.length;
     await Promise.all(visible.map(async ([label, item], i) => {
       const y = 785 + i * step, size = Math.min(300, step - 40);

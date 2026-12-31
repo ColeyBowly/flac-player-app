@@ -15,7 +15,8 @@ sealed class MixLibrary(string cache, CancellationToken stop)
     volatile HashSet<int> _wanted = [];
     volatile int _ready, _failed;
     bool _started, _paused, _gaming;
-    public object Progress => new { total = _songs.Length, ready = _ready, failed = _failed, paused = _paused, gaming = _gaming };
+    public record Status(int Total, int Ready, int Failed, bool Paused, bool Gaming);
+    public Status Progress => new(_songs.Length, _ready, _failed, _paused, _gaming);
 
     public void Pause(bool paused, bool gaming)
     {
@@ -68,9 +69,10 @@ sealed class MixLibrary(string cache, CancellationToken stop)
                         p = new(t.Id, t.Modified, t.Size, v);
                     }
                     catch (Exception e) when (e is not OperationCanceledException) { _failed++; continue; }
-                    _profiles[t.Id] = p; _ready++;
+                    _profiles[t.Id] = p;
                     try { File.AppendAllText(cache, "\n" + JsonSerializer.Serialize(p)); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Store.Log(e); }
+                    if (songs == _songs) _ready++;
                 }
             }
         }

@@ -19,6 +19,39 @@ public class MixTests
         Assert.All(Tone(440, 0), v => Assert.True(float.IsFinite(v)));
     }
 
+    [Fact] public async Task Pauses_for_games_and_reuses_finished_work_after_restart()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(folder.FullName, "tone.wav"); var cache = Path.Combine(folder.FullName, "profiles");
+        try
+        {
+            using (var w = new BinaryWriter(File.Create(path)))
+            {
+                w.Write("RIFF"u8); w.Write(24036); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+                w.Write(12000); w.Write(24000); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(24000);
+                for (int i = 0; i < 12000; i++) w.Write((short)(8000 * Math.Sin(i * .2)));
+            }
+            var t = new Track { Id = 1, Path = path, Modified = 1, Size = 24044 };
+            using var first = new CancellationTokenSource();
+            var mixes = new MixLibrary(cache, first.Token);
+            mixes.Pause(false, true); mixes.Update([t]);
+            await Task.Delay(120); Assert.False(File.Exists(cache));
+            mixes.Pause(true, false); await Task.Delay(120); Assert.False(File.Exists(cache));
+            mixes.Pause(false, false);
+            Assert.True(SpinWait.SpinUntil(() => mixes.Progress.Ready == 1, 5000));
+            first.Cancel(); File.Delete(path); File.AppendAllText(cache, "\n{");
+            using var next = new CancellationTokenSource();
+            var reopened = new MixLibrary(cache, next.Token);
+            reopened.Pause(true, false); reopened.Update([t]);
+            Assert.True(SpinWait.SpinUntil(() => reopened.Progress.Ready == 1, 5000));
+            Assert.Equal(1, Assert.Single(await reopened.Make("calm", [])));
+            reopened.Update([t with { Modified = 2 }]); reopened.Pause(false, false);
+            Assert.True(SpinWait.SpinUntil(() => reopened.Progress.Failed == 1, 5000));
+            Assert.Empty(await reopened.Make("calm", [])); next.Cancel();
+        }
+        finally { folder.Delete(true); }
+    }
+
     [Fact] public void Neighbours_stay_close_without_repeats_or_three_by_one_artist()
     {
         var pool = Enumerable.Range(1, 90).Select(i => (new Track { Id = i, Artist = i % 4 == 0 ? "B" : "A" },

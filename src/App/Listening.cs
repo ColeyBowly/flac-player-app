@@ -10,6 +10,8 @@ sealed record Listen(DateTime At, int Ms, bool Play, string T, string A, string 
 
 sealed class Listening(string path)
 {
+    public event Action? WriteFailed;
+    bool _warned;
     ListeningSong? _song;
     string? _key;
     double _position, _duration, _heard, _pending;
@@ -68,7 +70,11 @@ sealed class Listening(string path)
         {
             // A leading separator isolates a torn last write from the next complete row.
             try { File.AppendAllText(path, "\n" + JsonSerializer.Serialize(row, Store.Json)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Store.Log(e); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Store.Log(e);
+                if (!_warned) { _warned = true; WriteFailed?.Invoke(); }
+            }
         }
         _pending = 0;
     }

@@ -44,6 +44,12 @@ Right-click songs and choose **Add to playlists** to tick any number of playlist
 
 The Apple Music tab is Apple's own web player: sign in there with your Apple Account. Playback, the display, lyrics, visualizers and Direct work as they do for Spotify, with the same cable. The Apple Music app is picked up too, but for Direct its output has to be set to "CABLE Input" in Windows' Volume mixer. Adding songs to Apple playlists is not included, because Apple's playlist access needs a paid developer membership.
 
+## History and smart mixes
+
+**History** in the library shows your year or all time and saves a picture in the current theme. It counts a play after half the song or four minutes, whichever comes first. Listening time includes shorter listens. Recording starts on, stays on this computer and can be turned off or cleared in History.
+
+Right-click a song, album or artist for **More like this**, or open **Playlists** for Calm, Energetic and Late night. Faceplate compares the sound of files in your music folders locally. Analysis pauses during games. You can pause it yourself under Playlists and save any mix as a regular playlist.
+
 ## Lyrics
 
 The Lyrics tab follows the song and jumps to any line you click. The current line also shows over the visualizer and in full screen (L hides it). Words come from a `.lrc` file beside the song, then the song's own tags, then [LRCLIB](https://lrclib.net), a free public library. An online lookup sends the title, artist, album and length, and can be turned off under Options in the tab.

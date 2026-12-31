@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { act, artUrl, SERVICES, tracks, type Service } from './state';
+import { act, artUrl, say, SERVICES, tracks, type Service } from './state';
 import { poster } from './poster';
 
 export type Ranked = { name: string; by: string; art: string | null; plays: number };
@@ -71,6 +71,7 @@ export function History() {
   async function save() {
     saving(true);
     try { await act('saveReview', { period, png: await poster(r, period) }); }
+    catch { say('Could not create the picture. Please try again.', true); }
     finally { saving(false); }
   }
   return <section class="history scroll">
@@ -81,7 +82,7 @@ export function History() {
       {r.seconds > 0 && <button class="btn go" disabled={busy} onClick={save}>Save picture</button>}
     </header>
     {r.seconds > 0 ? <Summary r={r} year={year} /> :
-      <div class="first-listen"><div class="record" aria-hidden="true" /><div><h3>{data.recording ? 'Your next song starts here' : 'Listening history is off'}</h3>
+      <div class="first-listen"><div class="record" aria-hidden="true" /><div><h3>{!data.recording ? 'Listening history is off' : r.years.length ? 'No listens in ' + year + ' yet' : 'Your next song starts here'}</h3>
         <p>{data.recording ? 'Play a local song, Spotify or Apple Music. After half a song or four minutes, whichever comes first, it counts as a play.' : 'Turn on recording when you want to keep track of what you hear.'}</p></div></div>}
     <footer><label class="check"><input type="checkbox" role="switch" checked={data.recording} onKeyDown={e => e.stopPropagation()} onChange={async e => {
       if (await act('recordHistory', { on: e.currentTarget.checked })) load();

@@ -32,6 +32,7 @@ sealed partial class MainForm : Form
     public MainForm(string[] args)
     {
         _args = args;
+        _history.WriteFailed += () => Toast("Could not save listening history. Check the available disk space.", true);
         _mixes = new(Path.Combine(Store.Cache, "mixes-v1.jsonl"), _closing.Token);
         _mixes.Pause(_settings.PauseMixes, false);
         // The first run starts quiet: direct output bypasses the Windows volume, so full scale could be very loud.
