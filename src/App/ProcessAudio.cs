@@ -63,7 +63,7 @@ sealed unsafe class ProcessAudio : IDisposable, ILiveSource
                 while (!_stop && capture.GetNextPacketSize(out var n) == 0 && n > 0)
                 {
                     if (capture.GetBuffer(out var data, out n, out var flags, out _, out var made) != 0) break;
-                    Push((flags & 2) != 0 ? null : (float*)data, n, due > 0 && Math.Abs(made - due) > 20000); due = made + n * 10000000L / Rate; capture.ReleaseBuffer(n);
+                    Push((flags & 2) != 0 ? null : (float*)data, n, due > 0 && Math.Abs(made - due) > 20000); if (_live && due > 0 && made - due is > 20000 and < 2000000) Volatile.Write(ref _lost, _lost + 1); /* longer is silence */ due = made + n * 10000000L / Rate; capture.ReleaseBuffer(n);
                 }
             }
             client.Stop();
@@ -73,7 +73,7 @@ sealed unsafe class ProcessAudio : IDisposable, ILiveSource
     }
     void Push(float* data, int frames, bool gap = false)
     {
-        if (gap && data != null) { Volatile.Write(ref _lost, _lost + 1); var mended = new Span<float>(data, frames * 2).ToArray(); Mend(mended); fixed (float* m = mended) Push(m, frames); return; }
+        if (gap && data != null) { var mended = new Span<float>(data, frames * 2).ToArray(); Mend(mended); fixed (float* m = mended) Push(m, frames); return; }
         var at = _written; for (var i = 0; i < frames * 2; i++) _ring[(at + i) & (_ring.Length - 1)] = data == null ? 0 : data[i];
         Volatile.Write(ref _written, at + frames * 2); if (data != null && new ReadOnlySpan<float>(data, frames * 2).ContainsAnyExcept(0f)) Volatile.Write(ref _sound, Environment.TickCount64);
     }
