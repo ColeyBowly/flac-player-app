@@ -14,6 +14,8 @@ public sealed record TrackSource(string Id, string Path, double? TrackGainDb = n
     double? TrackPeak = null, double? AlbumPeak = null)
 {
     public PracticeLoop? Practice { get; init; }
+    /// <summary>For a shared game countdown. Prepare immediately, but hold output until this Stopwatch timestamp.</summary>
+    public long StartAt { get; init; }
     /// <summary>Set to play sound as it arrives from another program instead of a file.</summary>
     public ILiveSource? Live { get; init; }
     /// <summary>The queue has identified this as the next track of the same album.</summary>

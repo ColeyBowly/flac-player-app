@@ -232,6 +232,19 @@ sealed partial class MainForm : Form
             case "updateNow": if (!Updates.IsInstalled) { OpenWeb($"https://github.com/{Updates.Project}/releases/latest"); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
             case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; SetDesk(); _desk?.Send("prefs", _settings.Prefs); return null;
             case "inGame": _inGame = Bool("on"); _engine.Configure(ForEngine(_cfg)); return null;
+            case "outline" when _inGame:
+            {
+                var t = Find();
+                return await Task.Run(() => _files.Outline(t.Path, _closing.Token));
+            }
+            case "cue" when _inGame:
+            {
+                var t = Find();
+                var delay = Math.Clamp(a.GetProperty("delay").GetDouble(), 0, 7000);
+                var start = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(delay * System.Diagnostics.Stopwatch.Frequency / 1000);
+                _queue.Cue(t, Math.Clamp(a.GetProperty("from").GetDouble(), 0, t.Dur), start);
+                return true;
+            }
             case "configure":
             {
                 var old = _cfg; _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _direct?.Configure(ForEngine(_cfg)); _saveIn = 4;

@@ -231,6 +231,34 @@ public sealed class AudioFiles : IAudioFiles
         return peaks;
     }
 
+    /// <summary>First minute in 20 ms steps. Only whole dB of energy survives, no samples or phase.</summary>
+    public int[] Outline(string path, CancellationToken ct)
+    {
+        using var d = Decoder.Open(path);
+        int channels = d.Format.Channels, rate = d.Format.SampleRate, frames = 0, count = 0;
+        var data = new int[16384]; var levels = new List<int>(3000);
+        double sum = 0;
+        while (levels.Count < 3000)
+        {
+            ct.ThrowIfCancellationRequested();
+            int n = d.Read(data); if (n == 0) break;
+            for (int i = 0; i < n && levels.Count < 3000; i++)
+            {
+                for (int c = 0; c < channels; c++)
+                {
+                    int raw = data[i * channels + c];
+                    double v = d.Format.IsFloat ? BitConverter.Int32BitsToSingle(raw) : raw / 2147483648d;
+                    if (double.IsFinite(v)) sum += v * v;
+                }
+                count += channels;
+                if (++frames * 50L < (levels.Count + 1) * rate) continue;
+                levels.Add((int)Math.Clamp(Math.Round(80 + 10 * Math.Log10(sum / count + 1e-8)), 0, 80));
+                count = 0; sum = 0;
+            }
+        }
+        return [.. levels];
+    }
+
     public float[] Stereo(string path, int rate, CancellationToken ct) => Stereo(path, rate, ct, out _);
     /// <summary>With a rate of 0 the samples come as they are, and <paramref name="native"/> says what their rate is.</summary>
     public float[] Stereo(string path, int rate, CancellationToken ct, out int native)
