@@ -12,6 +12,7 @@ public sealed record OutputDevice(string Id, string Name, bool IsDefault);
 public sealed record TrackSource(string Id, string Path, double? TrackGainDb = null, double? AlbumGainDb = null,
     double? TrackPeak = null, double? AlbumPeak = null)
 {
+    public PracticeLoop? Practice { get; init; }
     /// <summary>Set to play sound as it arrives from another program instead of a file.</summary>
     public ILiveSource? Live { get; init; }
 }
