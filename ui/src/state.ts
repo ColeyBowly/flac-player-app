@@ -53,10 +53,10 @@ export const side = signal<Side>('queue');
 export const view = signal<View>({ kind: 'albums' });
 export const search = signal('');
 export interface StreamNow { playing: boolean; title: string; artist: string; album: string; art: string; position: number; duration: number; from: 'web' | 'app' }
-/** What Spotify or Apple Music is playing. direct: Faceplate is playing its sound itself. park: there is a cable to pick it up from. */
+/** What Spotify or Apple Music is playing. direct: Faceplate is playing its sound itself. park: the silent output it is picked up from. through: the one the user chose, if any. */
 export type Service = 'spotify' | 'apple';
 export const SERVICES: Record<Service, string> = { spotify: 'Spotify', apple: 'Apple Music' };
-export const stream = signal<{ service: Service; active: boolean; now: StreamNow | null; direct: boolean; park: boolean; signal: Status['signal']; underruns: number }>({ service: 'spotify', active: false, now: null, direct: false, park: false, signal: null, underruns: 0 });
+export const stream = signal<{ service: Service; active: boolean; now: StreamNow | null; direct: boolean; park: { id: string; name: string } | null; through: string | null; signal: Status['signal']; underruns: number }>({ service: 'spotify', active: false, now: null, direct: false, park: null, through: null, signal: null, underruns: 0 });
 export const update = signal<{ state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'; version: string; next: string | null; notes: string | null; progress: number; problem: string | null; installed: boolean }>({ state: 'idle', version: '', next: null, notes: null, progress: 0, problem: null, installed: false });
 export const tab = signal<'local' | Service>('local');
 /** This page is the one behind the desktop icons. It shows what the player's own page tells it, and never saves anything. */

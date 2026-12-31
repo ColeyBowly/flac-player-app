@@ -7,7 +7,7 @@ using Windows.Media;
 
 namespace Faceplate.App;
 
-sealed class SettingsFile { public bool RecordHistory { get; set; } = true; public bool PauseMixes { get; set; } public EngineSettings? Engine { get; set; } public JsonElement? Prefs { get; set; } public int[]? Bounds { get; set; } public bool Maximized { get; set; } public int[]? MiniAt { get; set; } }
+sealed class SettingsFile { public bool RecordHistory { get; set; } = true; public bool PauseMixes { get; set; } public string? Through { get; set; } /* the output services are sent through for Direct; null picks one */ public EngineSettings? Engine { get; set; } public JsonElement? Prefs { get; set; } public int[]? Bounds { get; set; } public bool Maximized { get; set; } public int[]? MiniAt { get; set; } }
 sealed class SavedPlaylist { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public List<string> Paths { get; set; } = []; }
 sealed class PlaylistFile { public List<SavedPlaylist> Playlists { get; set; } = []; }
 
@@ -167,7 +167,7 @@ sealed partial class MainForm : Form
     void PushStream()
     {
         if (_feed != null) _feed.External = _streamActive && _stream.Now is { } n ? new(n.Playing, _stream.Position, n.Duration, System.Diagnostics.Stopwatch.GetTimestamp(), _passing != null ? _direct!.ReadVisual : s => { if (_stream.Audio is { } a) return a.Read(s); s.Clear(); return 48000; }) : null;
-        Send("stream", new { service = _stream.Key, active = _streamActive, now = _stream.Now, direct = _passing != null, park = _park != null, signal = _passing != null ? _direct!.Status.Signal : null, underruns = _passing != null ? _direct!.Status.Underruns : 0 });
+        Send("stream", new { service = _stream.Key, active = _streamActive, now = _stream.Now, direct = _passing != null, park = _park is { } p ? new { id = p.Id, name = p.Name } : null, through = _settings.Through, signal = _passing != null ? _direct!.Status.Signal : null, underruns = _passing != null ? _direct!.Status.Underruns : 0 });
     }
     void Transport(string what, double at = 0)
     {
@@ -270,6 +270,7 @@ sealed partial class MainForm : Form
             case "spotifyConnect": await _spotifyApi.Connect(Str("clientId")); Activate(); return _spotifyApi.View;
             case "spotifyCancel": _spotifyApi.CancelSignIn(); return null;
             case "spotifyDisconnect": _spotifyApi.Disconnect(); return null;
+            case "through": _settings.Through = a.GetProperty("id").GetString() is { Length: > 0 } way ? way : null; StopPassing(); RetryPassing(); PushStream(); SaveAll(); return null;
             case "cableSite": OpenWeb("https://vb-audio.com/Cable/"); return null;
             case "spotifyDashboard": OpenWeb("https://developer.spotify.com/dashboard"); return null;
             case "spotifyShow": if (Str("uri").Split(':') is ["spotify", "track", var song] && song.All(char.IsAsciiLetterOrDigit)) OpenWeb("https://open.spotify.com/track/" + song); return null;
@@ -318,7 +319,7 @@ sealed partial class MainForm : Form
             {
                 var s = _passing != null ? _direct!.Status.Signal : _engine.Status.Signal; var log = Path.Combine(Store.Cache, "log.txt");
                 return BugReport.Details([$"Faceplate {Updates.Mine}{(Updates.IsInstalled ? "" : ", not installed")}", $"Windows {Environment.OSVersion.Version}", $"Output {(_cfg.Mode == OutputMode.Exclusive ? "Direct" : "Shared")}, volume {_cfg.VolumeDb:0} dB, buffer {_cfg.BufferMs} ms, {(_cfg.DeviceId is null ? "Windows default device" : "chosen device")}{(s is null ? "" : $", {s.DeviceName}, now {s.ActualMode}{(s.FallbackReason is { } why ? $" ({why})" : "")}")}",
-                    $"VB-Audio Cable {(_park != null ? "ready" : _cfg.Mode == OutputMode.Exclusive ? "not found or in use" : "not looked for")}", $"Playing {(_streamActive ? $"{_stream.Name} ({_stream.Now?.From ?? "nothing"}), {(_passing != null ? "through Direct" : "through Windows")}" : "files")}", $"Game notes {_notes.View.State}"],
+                    $"Silent output for streams {(_park != null ? $"{_park.Name}{(_settings.Through is null ? "" : ", chosen")}" : _cfg.Mode == OutputMode.Exclusive ? "not found or in use" : "not looked for")}", $"Playing {(_streamActive ? $"{_stream.Name} ({_stream.Now?.From ?? "nothing"}), {(_passing != null ? "through Direct" : "through Windows")}" : "files")}", $"Game notes {_notes.View.State}"],
                     File.Exists(log) ? string.Join('\n', File.ReadLines(log).TakeLast(60)) : "", _library.Folders);
             }
             case "report": { var said = Str("said"); var details = Str("details"); if (Str("to") == "github") OpenWeb(BugReport.Link(Updates.Project, said, details)); else Clipboard.SetText(BugReport.Whole(said, details)); return true; }
