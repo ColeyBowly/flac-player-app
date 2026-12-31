@@ -30,9 +30,23 @@ public class NoteMakerTests
         Assert.Equal([1, 1, 2 | Chart.Slur, 4, 8 | Chart.Slur, 3], n.Select(x => x.Lanes));
     }
     [Fact]
-    public void OpenNotesAndPowerAreRead()
+    public void PowerIsRead()
     {
-        var m = NoteMaker.Read(Song("ExpertDoubleBass", "  0 = S 2 192\n  0 = N 7 0\n  384 = N 4 0"), "bass", 3); Assert.Equal([Chart.Open, 16], Notes(m, 3).Select(n => n.Lanes)); Assert.Equal(2, m.Stars!.Length);
+        var m = NoteMaker.Read(Song("ExpertDoubleBass", "  0 = S 2 192\n  0 = N 0 0\n  384 = N 4 0"), "bass", 3); Assert.Equal([1, 16], Notes(m, 3).Select(n => n.Lanes)); Assert.Equal(2, m.Stars!.Length);
+    }
+    [Fact]
+    public void OpenNotesBecomeGreenAndTheRiffMakesRoom()
+    {
+        // Two beats each: open with green and a chord above it, open with orange in use, open with green free, and no open at all.
+        var n = Notes(NoteMaker.Read(Song("ExpertDoubleBass", "  0 = N 7 0\n  96 = N 0 0\n  192 = N 1 0\n  192 = N 3 0\n  384 = N 7 0\n  480 = N 0 0\n  576 = N 4 0\n  768 = N 7 0\n  960 = N 2 0\n  1152 = N 0 0\n  1344 = N 1 0"), "bass", 3), 3);
+        Assert.Equal([1, 2, 4 | 16, 1, 1, 16, 1, 4, 1, 2], n.Select(x => x.Lanes));
+    }
+    [Fact]
+    public void OpenNotesStayWithinTheFretsOfALevel()
+    {
+        // Easy has three frets. The first two beats leave its third free, the next two do not.
+        var n = Notes(NoteMaker.Read(Song("EasySingle", "  0 = N 7 0\n  192 = N 1 0\n  192 = N 0 0\n  384 = N 7 0\n  576 = N 0 0\n  576 = N 2 0"), "guitar", 0), 0);
+        Assert.Equal([1, 6, 1, 5], n.Select(x => x.Lanes));
     }
     [Fact]
     public void DrumsGoToTheRightTargets()

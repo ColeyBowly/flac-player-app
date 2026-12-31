@@ -58,7 +58,7 @@ Without that download, and always for vocals, Faceplate uses simpler notes of it
 
 - Keys are A S J K L and can be changed.
 - Stars fill the power bar. From half full, Space doubles the score until it runs out.
-- **Strum** plays like a guitar: hold the frets and strum with the up or down arrow. Notes with a plain white top and no black ring can be hammered on or pulled off without a strum. A purple bar across the neck is an open note: strum it with no fret held.
+- **Strum** plays like a guitar: hold the frets and strum with the up or down arrow. Notes with a plain white top and no black ring can be hammered on or pulled off without a strum.
 - **Lefty flip** mirrors the neck. **Camera** sets how far you look down on it, and is on the pause screen too, where you can see it change.
 - **Calibrate** measures how late your sound and your screen are: tap along to clicks, then to notes, and check or adjust the two numbers before saving.
 - Guitar controllers are recognised by themselves when Windows sees them as one. Tilt or Back sets off the power, and the whammy bar fills it on held stars. **Set up controller** teaches Faceplate any other kind.

@@ -107,7 +107,9 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             Directory.SetLastWriteTimeUtc(heard, DateTime.UtcNow); foreach (var old in new DirectoryInfo(Path.Combine(cache, "songs")).GetDirectories().OrderByDescending(d => d.LastWriteTimeUtc).Skip(12)) old.Delete(true);
             using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_engine, "manifest.json"), stop)); var name = $"autochart.fretformer.v3-{part}-onnx"; var maker = manifest.RootElement.GetProperty("generators").EnumerateArray().First(g => g.GetProperty("id").GetString() == name);
             // Easy guitar comes out busier than the official charts unless about one note a second is asked for.
-            var ask = new { difficulty = Levels[level], temperature = .95, topP = .98, seed = 7, seedMode = "fixed", knobs = new { }, nps = level == 0 && part == "guitar" ? 1 : (int?)null, guidanceScale = 2, timingRaw = true };
+            // Left alone, busy guitar parts stay on one fret for longer than people write them.
+            var knobs = new Dictionary<string, int>(); if (part == "guitar" && level >= 2) knobs["movement"] = 4;
+            var ask = new { difficulty = Levels[level], temperature = .95, topP = .98, seed = 7, seedMode = "fixed", knobs, nps = level == 0 && part == "guitar" ? 1 : (int?)null, guidanceScale = 2, timingRaw = true };
             var job = Path.Combine(o, "job.json"); await File.WriteAllTextAsync(job, JsonSerializer.Serialize(new
             {
                 schemaVersion = 1, jobId = "faceplate", generatorId = name, generatorLabel = maker.GetProperty("label").GetString(), generator = maker, engineVersion = manifest.RootElement.GetProperty("engineVersion").GetString(), audioPath = song, audioSha256 = key, originalAudioSha256 = key,
@@ -154,14 +156,14 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             if (w is ["S", "2", var run]) stars.AddRange([Math.Round(Sec(t) - .02, 3), Math.Round(Sec(t + int.Parse(run)) - .02, 3)]); if (w is not ["N", var kind, var held]) continue;
             var k = int.Parse(kind); var (bits, marks, h) = made.GetValueOrDefault(t); if (k < 5 || k == 7 && !drums) { bits |= 1 << k; h = Math.Max(h, int.Parse(held)); } else if (k is 5 or 6 or (>= 66 and <= 68)) marks |= 1 << (k > 60 ? k - 66 : k - 2); made[t] = (bits, marks, h);
         }
-        var at = Thin([.. made.Where(n => n.Value.Bits != 0)], n => Sec(n.Key), n => n.Key % (4 * res) == 0 ? 0 : n.Key % (2 * res) == 0 ? 1 : n.Key % res == 0 ? 2 : n.Key % (res / 2) == 0 ? 3 : 4, level switch { 0 => .5, 1 => .25, _ => 0 }); var o = new List<double>(at.Length * 3); int top = Chart.Lanes[level], was = 0, wasAt = -99999;
+        var at = Thin([.. made.Where(n => n.Value.Bits != 0)], n => Sec(n.Key), n => n.Key % (4 * res) == 0 ? 0 : n.Key % (2 * res) == 0 ? 1 : n.Key % res == 0 ? 2 : n.Key % (res / 2) == 0 ? 3 : 4, level switch { 0 => .5, 1 => .25, _ => 0 }); var o = new List<double>(at.Length * 3); int top = Chart.Lanes[level], was = 0, wasAt = -99999; var frets = drums ? [] : Frets(at, n => n.Key / (2 * res), n => n.Value.Bits, top);
         for (var i = 0; i < at.Length; i++)
         {
             var (t, (bits, marks, ticks)) = at[i]; int lanes; double held = 0;
             if (drums) { var kit = bits & 3; for (var l = 2; l < 5; l++) if ((bits >> l & 1) == 1) kit |= (marks >> l - 2 & 1) == 0 ? 4 : l == 2 ? 8 : 16; lanes = Chart.Kit(kit, level); }
             else
             {
-                lanes = 0; for (var l = 0; l < 5; l++) if ((bits >> l & 1) == 1) lanes |= 1 << Math.Min(l, top - 1); if (lanes == 0) lanes = Chart.Open;
+                lanes = frets[i];
                 // Quick single notes that change fret can be hammered on. The chart can turn that around for a note, or mark it as a tap.
                 var quick = t - wasAt <= res * 65 / 192 && BitOperations.PopCount((uint)lanes) == 1 && (lanes & was) == 0; if ((marks & 8) != 0) quick = !quick; if ((marks & 16) != 0) quick = true;
                 held = Sec(t + ticks) - Sec(t); if (i + 1 < at.Length) held = Math.Min(held, Sec(at[i + 1].Key) - Sec(t) - .06); if (held < .2) held = 0; was = lanes; wasAt = t; if (quick && i > 0) lanes |= Chart.Slur;
@@ -173,6 +175,21 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
         for (var i = 0; i < signs.Count; i++) for (var t = signs[i].At; t < (i + 1 < signs.Count ? signs[i + 1].At : end); t += Math.Max(1, signs[i].Top) * res) bars.Add((int)Math.Round((double)t / res));
         var beats = Enumerable.Range(0, end / res).Select(b => Math.Round(Sec(b * res), 3)).ToArray(); var gaps = beats.Zip(beats.Skip(1), (a, b) => b - a).Order().ToArray(); var levels = new double[4][]; levels[level] = [.. o];
         return new(Math.Round(60 / (gaps.Length > 0 ? gaps[gaps.Length / 2] : .5), 1), beats, bars.Count > 0 ? bars.Min() : 0, levels!) { Bars = [.. bars.Where(b => b < beats.Length).Order()], Stars = [.. stars], Made = true };
+    }
+
+    /// <summary>
+    /// The networks write far more open notes than people do, who start a riff's lowest note on green. So open notes become green, and where green was in use
+    /// the other notes of those two beats move up a fret if there is room, which keeps the shape of the riff.
+    /// </summary>
+    static int[] Frets<T>(T[] notes, Func<T, int> run, Func<T, int> bits, int top)
+    {
+        var o = notes.Select(n => { var lanes = 0; for (var l = 0; l < 5; l++) if ((bits(n) >> l & 1) == 1) lanes |= 1 << Math.Min(l, top - 1); return lanes; }).ToArray();
+        for (int a = 0, b; a < o.Length; a = b)
+        {
+            var used = 0; var open = false; for (b = a; b < o.Length && run(notes[b]) == run(notes[a]); b++) { used |= o[b]; open |= o[b] == 0; }
+            var up = open && (used & 1) != 0 && used < 1 << top - 1 ? 1 : 0; for (var i = a; i < b; i++) o[i] = o[i] == 0 ? 1 : o[i] << up;
+        }
+        return o;
     }
 
     /// <summary>Spreads the notes of the easier levels out to what official charts allow, letting the strong beats keep theirs.</summary>
