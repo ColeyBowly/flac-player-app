@@ -87,6 +87,8 @@ The skull in Hive sings along. Faceplate separates the voice from each song once
 
 Hive, Lazy tabby, Deep space, Dash 2001, Startup 2000, Aquarium, Arcade, Robot helmet, Haunted TV and Lava lamp use artwork modelled in Blender by `art/make_skins.py` and `art/more_skins.py`. The arcade sign spells out the song that is playing. The notes and buttons in the game come from `art/make_gems.py`. Run `art/render.ps1` to render them again.
 
+Six more sets come from `art/night_skins.py`. The cassette winds from one reel to the other as the song plays. Pinball flippers kick on the beat, the submarine listens for echoes, and a ghost changes the jukebox record. In Neon city a train crosses the skyline in the rain. On the wizard's desk a quill writes beside a sleeping owl.
+
 ## Licences of the game's notes
 
 - [Autochart](https://github.com/dvar0/autochart)'s engine is AGPL-3.0. Faceplate ships it unchanged and runs it as a separate program. `build.ps1` pins the version, and its licences sit beside it in `notes/engine`.

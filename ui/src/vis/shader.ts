@@ -1,3 +1,4 @@
+import { live } from '../bridge';
 import type { VisDef } from './types';
 import type { Audio } from './audio';
 
@@ -231,3 +232,157 @@ void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; float A=.5*R.x/R.y, N=floor(8.+d
   vec3 oil=mix(cg,mix(cg,mix(cw,ch,.35),.42+bass*.22),low*low)+cw*.05*fbm(q*2.+vec2(0,-T*.15)); oil+=mix(ch,cw,.4)*smoothstep(.25,1.,f)*(1.-m)*(.10+hot*.35+low*.08);
   float under=clamp(.5-.6*n.y,0.,1.), rim=1.-n.z; vec3 wax=mix(ch*vec3(.62,.42,.42),ch,.35+.65*low); wax=mix(wax,cw,clamp(under*.45*low+hot*.75+deep*.12,0.,.9)); wax*=.62+.42*n.z+under*.35*low; wax+=mix(cw,vec3(1),.5)*pow(max(0.,dot(n,normalize(vec3(-.42,.62,.66)))),26.)*.55; wax+=cw*rim*rim*.18;
   vec3 c=mix(oil,wax,m); o=vec4(mix(cg,c,smoothstep(0.,.08,gl_FragCoord.x/R.x)),1); }`);
+
+// Keep the last picture when paused. A resize or palette edit still needs one fresh frame.
+function picture(id: string, name: string, hint: string, body: string): VisDef {
+  const def = shader(id, name, hint, ['gain', 'fall', 'detail'], SAMPLE + `
+float halo(float d,float w){return w*w/(w*w+d*d);}
+float edge(float d){return 1.-smoothstep(-.9/R.y,.9/R.y,d);}
+void show(vec3 c){o=vec4(mix(cg,c,smoothstep(0.,.08,gl_FragCoord.x/R.x)),1);}
+` + body);
+  return { ...def, async make(c) {
+    const v = await def.make(c), still = matchMedia('(prefers-reduced-motion:reduce)');
+    let w = 0, h = 0, pal: unknown, opts: unknown;
+    return { ...v, frame(a, dt, p, o) {
+      if ((!live.playing || still.matches) && w === c.width && h === c.height && pal === p && opts === o) return;
+      w = c.width; h = c.height; pal = p; opts = o;
+      v.frame(a, dt, p, o);
+    } };
+  } };
+}
+
+export const tape = picture('tape', 'Tape monitor', 'Two banks of peak lights and the signal printed on moving tape', `
+void main(){
+  vec2 u=gl_FragCoord.xy/R, p=vec2(u.x,abs(u.y-.5));
+  float n=floor(22.+detail*44.), i=floor(u.x*n), f=(i+.5)/n;
+  float y=(p.y-.153)*3.45, v=sp(f,0.), held=sp(f,7.);
+  vec3 c=cg;
+  if(y>=0. && y<1.){
+    vec2 uv=fract(vec2(u.x*n,y*13.))-.5;
+    float row=floor(y*13.)/13., d=length(max(abs(uv)-vec2(.33,.28),0.));
+    float k=step(row,v*v)*.86+step(abs(row-held*held),.037)*.48;
+    vec3 bulb=mix(cw,ch,smoothstep(.52,.86,row));
+    c=mix(c,bulb,(.07+k)*edge((d-.076)*.021)); c+=bulb*.2*k*halo(d,.16);
+  } else if(y<0.){
+    float wave=sp(u.x,1.)*.12, d=abs(u.y-.5-wave);
+    float markers=step(.73,fract(u.x*41.+T*1.58))*edge(abs(p.y-.121)-.01);
+    c+=cw*(.04+.26*markers+.36*halo(d,.019))+mix(cw,ch,beat)*halo(d,.007);
+    c+=ch*edge(abs(p.y-.146)-.002)*.66;
+  }
+  show(c);
+}`);
+
+export const bumpers = picture('bumpers', 'Bumper run', 'A field of pinball targets lights up across the spectrum', `
+void main(){
+  vec2 u=gl_FragCoord.xy/R;
+  float rows=3.+floor(detail*3.), cols=max(2.,floor(rows*R.x/R.y*.84));
+  vec2 p=(gl_FragCoord.xy-.5*R)/R.y;
+  vec2 g=p*rows; g.x-=mod(floor(g.y),2.)*.5;
+  vec2 id=floor(g), f=fract(g)-.5;
+  float band=fract(.5+(id.x+.5)/cols+.081*id.y);
+  float v=sp(band,1.+abs(id.y)*4.+2.), hit=smoothstep(.32,.94,v)*(.62+.38*beat);
+  float r=length(f), a=atan(f.y,f.x), t=h21(id);
+  vec3 bulb=mix(ch,cw,step(.47,t));
+  float z=sqrt(max(0.,1.-r*r*12.)), shine=max(0.,dot(vec3(f*2.8,z),vec3(-.5,.67,.55)));
+  vec3 c=cg+bulb*(.07+.36*hit)*halo(r,.42);
+  c+=cw*(.32+.19*sin(a))*halo(r-.396,.012);
+  c+=bulb*(.29+.62*hit)*halo(r-.327,.024);
+  c=mix(c,bulb*(.14+hit*.55+shine*.26),edge((r-.282)/rows));
+  c+=mix(cw,ch,.38)*(.35+hit)*edge((r-.142-.044*cos(a*5.-1.57))/rows);
+  c+=vec3(.93)*pow(shine,13.)*.68*edge((r-.28)/rows);
+  vec2 b=p-vec2(sin(T*1.84)*.37*R.x/R.y,.34*sin(4.7*T));
+  float d=length(b); c=mix(c,vec3(.35+.27*sin(57.*b.y)+.72*halo(length(b-vec2(-.019,.025)),.013)),edge(d-.053));
+  show(c);
+}`);
+
+export const sonar = picture('sonar', 'Sonar', 'A rotating beam reveals echoes left by each frequency', `
+void main(){
+  vec2 p=(gl_FragCoord.xy-.5*R)/R.y;
+  float r=length(p), a=atan(p.y,p.x)/6.2831853+.5, age=fract(a+T*.24);
+  float ring=abs(fract(r*9.+.5)-.5)/9., axis=min(abs(p.x),abs(p.y));
+  float grid=halo(ring,.0016)*.26+halo(axis,.0014)*.26;
+  float tick=step(.77,fract(a*96.))*edge(abs(r-.453)-.013);
+  float disc=edge(r-.46), sweep=exp(-age*11.), beam=halo(age*r,.0015);
+  vec3 c=cg+cw*(grid+.42*tick+.12*halo(r-.46,.017));
+  c+=cw*disc*(.27*sweep+.45*beam+.04);
+  float n=floor(44.+96.*detail), j=floor(a*n), x=(j+.5)/n;
+  float v=sp(x,2.+floor(age*92.)), d=length(vec2((fract(a*n)-.5)*r*6.28/n,r-.09-.34*v));
+  c+=mix(cw,ch,v)*(.19+1.31*sweep)*halo(d,.005+.009*v);
+  c+=ch*(.27+.42*beat)*halo(r-.053-.34*sp(a,0.),.003);
+  float side=abs(p.x)-.55;
+  if(side>0.){
+    float y=abs(p.y)*2., signal=sp(y,0.), h=step(side,signal*(.5*R.x/R.y-.59));
+    c+=mix(cw,ch,y)*(.06+.55*h)*step(.23,fract(y*27.))*step(.22,fract(side*32.));
+  }
+  show(c);
+}`);
+
+export const spirits = picture('spirits', 'Ghost lights', 'Bubbles climb luminous tubes as the music rises', `
+void main(){
+  vec2 u=gl_FragCoord.xy/R; float n=floor(10.+detail*24.), x=u.x*n;
+  float j=floor(x), h=h21(vec2(j,1)), s=sp((j+.5)/n,0.);
+  float y=u.y, f=fract(x)-.5, d=abs(f);
+  vec3 col=mix(cw,ch,.5+.5*sin(j*.74+T*.55));
+  vec3 c=cg+col*.11*halo(f,.43);
+  float tube=edge((d-.358)/n), level=.1+.81*s*s;
+  float lit=.17+.65*smoothstep(-.02,.02,level-y);
+  c+=col*(tube*lit*(.76-.58*d)+.56*halo(d-.34,.028)+.32*halo(f+.2,.037));
+  c+=col*tube*halo(y-level,.017)*.51;
+  vec2 b=vec2(f+.12*sin(y*9.+j),fract(y*5.-T*(.34+h*.66)-h)-.5);
+  b.y*=R.y*n/(5.*R.x);
+  float r=length(b);
+  c+=mix(col,vec3(1),.55)*tube*(.29+.54*s)*(halo(r-.107,.023)+halo(length(b-vec2(-.04,.06)),.031));
+  c*=.76+.24*sin(y*3.14159);
+  show(c);
+}`);
+
+export const downpour = picture('downpour', 'Rain on glass', 'Spectrum towers reflected in the flooded street', `
+void main(){
+  vec2 u=gl_FragCoord.xy/R;
+  float wet=step(u.y,.32), depth=abs(u.y-.32);
+  float ripple=h21(vec2(floor(u.y*218.),floor(T*13.)))-.5;
+  float x=u.x+wet*.068*ripple*depth, y=depth*(1.+wet*.86);
+  float dusk=exp(-y*4.);
+  vec3 c=mix(cg,ch,.26*dusk)+cw*.043;
+  vec2 q=(vec2(x,y)-vec2(.68,.32))*vec2(R.x/R.y,1);
+  c+=ch*(.27*halo(length(q),.26)+.54*edge(length(q)-.168)*step(.16,fract(y*43.)));
+  for(int i=0;i<2;i++){
+    float k=float(i), n=floor(16.+detail*21.+11.*(1.-k)), j=floor(x*n), f=fract(x*n), seed=h21(vec2(j,k));
+    float h=.03+.14*seed+.36*sp((j+.5)/n,2.+6.*(1.-k))-.118*k;
+    vec3 bulb=mix(cw,ch,seed);
+    float lit=step(.46,h21(vec2(j*4.+floor(f*4.),floor(y*61.))));
+    vec3 city=cg+bulb*(.081+.53*lit*step(.36,fract(f*4.))*step(.44,fract(y*61.)));
+    city+=bulb*(.68*halo(y-h,.004)+.54*halo(f-.04,.036));
+    c=mix(c,city,step(y,h)*step(.04,f)); c+=bulb*halo(length(vec2((f-.5)*.043,y-h)),.013)*.18;
+  }
+  c=mix(c,c*(.45+.39*ripple)+cw*.076,wet); c+=ch*halo(depth,.004)*.41;
+  vec2 rain=vec2((u.x-u.y*.038)*131.,u.y*4.+T*2.9);
+  rain.y+=h21(vec2(floor(rain.x),0.));
+  c+=cw*step(.74,h21(floor(rain)))*step(.82,fract(rain.x))*step(.76,fract(rain.y))*(.19+.34*treb);
+  show(c);
+}`);
+
+export const spell = picture('spell', 'Spell circle', 'Threads of starlight wind through a spinning magic circle', `
+void main(){
+  vec2 p=(gl_FragCoord.xy-.5*R)/R.y;
+  float r=length(p), a=atan(p.y,p.x), phase=T*.6, scale=.26+.046*bass;
+  vec3 c=cg+cw*.17*halo(r,.38);
+  float spokes=abs(fract((a+phase)*7.6394)-.5);
+  c+=ch*(halo(r-.421,.002)+halo(r-.47,.002)+.6*edge(abs(r-.446)-.014)*step(.4,spokes))*.59;
+  for(int i=0;i<3;i++){
+    float f=float(i), t=a+phase+f*2.0944;
+    float u=fract(t/6.2831853+.5);
+    float v=sp(abs(u*2.-1.),f*4.);
+    float d=r-scale-.071*sin(t*2.+r*9.)-.098*(v-.5);
+    vec3 silk=mix(cw,ch,f*.39);
+    c+=silk*(.26*halo(d,.035)+.74*halo(d,.004));
+    c+=silk*.097*halo(sin(2.*t+8.*r),.24)*halo(r,.46);
+  }
+  float n=7.+floor(detail*12.);
+  vec2 g=vec2(a*3.81972,(r+T*.021)*n);
+  float star=h21(floor(g));
+  vec2 b=abs(fract(g)-.5);
+  c+=mix(cw,ch,star)*step(.75,star)*(.53+.41*sin(star*52.+T*3.))*(halo(length(b),.069)+halo(b.x,.023)*halo(b.y,.23)+halo(b.y,.021)*halo(b.x,.19));
+  c+=cw*(.49+.38*beat)*halo(r,.073)+ch*halo(r,.023);
+  show(c);
+}`);

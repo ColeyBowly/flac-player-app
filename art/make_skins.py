@@ -412,4 +412,5 @@ def dash():
         shoot('bg', 2560, 1440, 1, key=.55, fill=.3, fillcol=(.4, 1, .3))
 
 here = os.path.dirname(os.path.abspath(__file__)); exec(compile(open(os.path.join(here, 'more_skins.py'), encoding='utf-8').read(), 'more_skins.py', 'exec'))
+exec(compile(open(os.path.join(here, 'night_skins.py'), encoding='utf-8').read(), 'night_skins.py', 'exec'))
 ({'machine': machine, 'tabby': tabby, 'space': space, 'dash': dash} | MORE)[SCENE]()

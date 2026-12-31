@@ -1,7 +1,7 @@
 export type Finish = 'plain' | 'brushed' | 'grain' | 'wood' | 'gloss';
 export type Digits = 'seg14' | 'seg7' | 'type';
 /** Every set of rendered artwork, with the name it goes by in the settings. */
-export const scenes = [['none', 'None'], ['machine', 'Machine'], ['tabby', 'Tabby'], ['space', 'Space'], ['dash', 'Dash'], ['startup', 'Startup'], ['aquarium', 'Aquarium'], ['arcade', 'Arcade'], ['helmet', 'Helmet'], ['haunted', 'Haunted'], ['lava', 'Lava']] as const;
+export const scenes = [['none', 'None'], ['machine', 'Machine'], ['tabby', 'Tabby'], ['space', 'Space'], ['dash', 'Dash'], ['startup', 'Startup'], ['aquarium', 'Aquarium'], ['arcade', 'Arcade'], ['helmet', 'Helmet'], ['haunted', 'Haunted'], ['lava', 'Lava'], ['cassette', 'Cassette deck'], ['pinball', 'Pinball table'], ['submarine', 'Submarine'], ['jukebox', 'Haunted jukebox'], ['neon', 'Neon city in the rain'], ['wizard', 'Wizard’s desk']] as const;
 export type Scene = typeof scenes[number][0];
 export type Keys = 'raised' | 'flat' | 'pill';
 
@@ -41,6 +41,12 @@ export const presets: Theme[] = [
   t({ id: 'helmet', name: 'Robot helmet', scene: 'helmet', body: '#1c1d21', glass: '#060607', glow: '#ffd482', hot: '#ff5a48', keys: 'flat', radius: 8, bloom: 0.7 }),
   t({ id: 'haunted', name: 'Haunted TV', scene: 'haunted', body: '#20261f', glass: '#070b0a', glow: '#c4ebcd', hot: '#ff6a5a', digits: 'seg7', keys: 'flat', radius: 3, width: 84 }),
   t({ id: 'lava', name: 'Lava lamp', scene: 'lava', body: '#4a2310', glass: '#1d0904', glow: '#ffb964', hot: '#ff6a42', digits: 'type', keys: 'flat', radius: 16, width: 112, bloom: 0.6 }),
+  t({ id: 'cassette', name: 'Cassette deck', scene: 'cassette', body: '#292626', glass: '#110e0d', glow: '#ffe1a3', hot: '#ff8c55', digits: 'seg7', keys: 'flat', radius: 4, width: 96 }),
+  t({ id: 'pinball', name: 'Pinball table', scene: 'pinball', body: '#162652', glass: '#080f29', glow: '#ffdf60', hot: '#ff7467', digits: 'seg7', keys: 'flat', radius: 9, width: 110 }),
+  t({ id: 'submarine', name: 'Submarine', scene: 'submarine', body: '#10353a', glass: '#031b1c', glow: '#6fffd3', hot: '#ffc153', digits: 'type', keys: 'flat', radius: 13, width: 102 }),
+  t({ id: 'jukebox', name: 'Haunted jukebox', scene: 'jukebox', body: '#281527', glass: '#100719', glow: '#86ffdb', hot: '#ff78b4', digits: 'seg14', keys: 'flat', radius: 13, width: 94 }),
+  t({ id: 'neon', name: 'Neon city in the rain', scene: 'neon', body: '#131331', glass: '#07071e', glow: '#64e9ff', hot: '#ff65a4', digits: 'seg7', keys: 'flat', radius: 6, width: 87 }),
+  t({ id: 'wizard', name: 'Wizard’s desk', scene: 'wizard', body: '#2e1939', glass: '#110b20', glow: '#e2b8ff', hot: '#ffc470', digits: 'type', keys: 'flat', radius: 11, width: 101 }),
   t({ id: 'cover', name: 'Album cover', body: '#4a5058', glass: '#0c1014', glow: '#dfe8f0', hot: '#ffb066', finish: 'grain', keys: 'flat', radius: 8, fromCover: true, digits: 'type' }),
 ];
 

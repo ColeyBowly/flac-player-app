@@ -1,4 +1,4 @@
-/* The six later themes: artwork, and where the moving layers of each crest sit on its 420x190 canvas. */
+/* Sculpted themes: artwork, and where the moving layers of each crest sit on its 420x190 canvas. */
 [data-scene=startup]{--frame:url(./scenes/startup/frame.webp);--cr:url(./scenes/startup/crest.webp);--cap:url(./scenes/startup/key.webp);--thumb:url(./scenes/startup/thumb.webp);--bg:url(./scenes/startup/bg.webp);--capink:#a8e6ff}.themes [data-art=startup]{background-image:url(./scenes/startup/bg.webp)}
 [data-scene=aquarium]{--frame:url(./scenes/aquarium/frame.webp);--cr:url(./scenes/aquarium/crest.webp);--cap:url(./scenes/aquarium/key.webp);--thumb:url(./scenes/aquarium/thumb.webp);--bg:url(./scenes/aquarium/bg.webp);--capink:#17424e}.themes [data-art=aquarium]{background-image:url(./scenes/aquarium/bg.webp)}
 [data-scene=arcade]{--frame:url(./scenes/arcade/frame.webp);--cr:url(./scenes/arcade/crest.webp);--cap:url(./scenes/arcade/key.webp);--thumb:url(./scenes/arcade/thumb.webp);--bg:url(./scenes/arcade/bg.webp);--capink:#3a0d3d}.themes [data-art=arcade]{background-image:url(./scenes/arcade/bg.webp)}
@@ -16,3 +16,30 @@
 .suit{background-image:url(./scenes/helmet/body.webp)!important}.helm{transform-origin:210px 130px}.visor{left:166.500px;top:63.500px;width:87px;height:30px}[data-scene=helmet] .crest .head::after{content:'';position:absolute;left:167px;top:64px;width:86px;height:29px;border-radius:12px;background:linear-gradient(174deg,#ffffff38,#ffffff0a 38%,transparent 40%)}
 .cast{position:absolute;inset:-10px 40px 60px;border-radius:50%;opacity:var(--lit,.4)}[data-scene=haunted] .cast{background:radial-gradient(closest-side,#9fe0d899,transparent)}[data-scene=lava] .cast{inset:-10px 10px 40px;background:radial-gradient(closest-side,#ff8a2a99,transparent)}
 .ears{background-image:url(./scenes/haunted/ears.webp)!important;transform-origin:210px 38px}.set{transform-origin:210px 150px}.tube{left:144px;top:58.500px;width:94px;height:63px}[data-scene=haunted] .crest .head::after{content:'';position:absolute;left:144px;top:59px;width:94px;height:62px;border-radius:16px;background:radial-gradient(ellipse 40% 26% at 26% 18%,#ffffff40,transparent),radial-gradient(closest-side,transparent 62%,#000a)}
+
+[data-scene=cassette]{--frame:url(./scenes/cassette/frame.webp);--cr:url(./scenes/cassette/crest.webp);--cap:url(./scenes/cassette/key.webp);--thumb:url(./scenes/cassette/thumb.webp);--bg:url(./scenes/cassette/bg.webp);--capink:#fff2cf}.themes [data-art=cassette]{background-image:url(./scenes/cassette/bg.webp)}
+[data-scene=pinball]{--frame:url(./scenes/pinball/frame.webp);--cr:url(./scenes/pinball/crest.webp);--cap:url(./scenes/pinball/key.webp);--thumb:url(./scenes/pinball/thumb.webp);--bg:url(./scenes/pinball/bg.webp);--capink:#371920}.themes [data-art=pinball]{background-image:url(./scenes/pinball/bg.webp)}
+[data-scene=submarine]{--frame:url(./scenes/submarine/frame.webp);--cr:url(./scenes/submarine/crest.webp);--cap:url(./scenes/submarine/key.webp);--thumb:url(./scenes/submarine/thumb.webp);--bg:url(./scenes/submarine/bg.webp);--capink:#2f2011}.themes [data-art=submarine]{background-image:url(./scenes/submarine/bg.webp)}
+[data-scene=jukebox]{--frame:url(./scenes/jukebox/frame.webp);--cr:url(./scenes/jukebox/crest.webp);--cap:url(./scenes/jukebox/key.webp);--thumb:url(./scenes/jukebox/thumb.webp);--bg:url(./scenes/jukebox/bg.webp);--capink:#23122d}.themes [data-art=jukebox]{background-image:url(./scenes/jukebox/bg.webp)}
+[data-scene=neon]{--frame:url(./scenes/neon/frame.webp);--cr:url(./scenes/neon/crest.webp);--cap:url(./scenes/neon/key.webp);--thumb:url(./scenes/neon/thumb.webp);--bg:url(./scenes/neon/bg.webp);--capink:#cafbff}.themes [data-art=neon]{background-image:url(./scenes/neon/bg.webp)}
+[data-scene=wizard]{--frame:url(./scenes/wizard/frame.webp);--cr:url(./scenes/wizard/crest.webp);--cap:url(./scenes/wizard/key.webp);--thumb:url(./scenes/wizard/thumb.webp);--bg:url(./scenes/wizard/bg.webp);--capink:#291026}.themes [data-art=wizard]{background-image:url(./scenes/wizard/bg.webp)}
+:is([data-scene=cassette],[data-scene=pinball],[data-scene=submarine],[data-scene=jukebox],[data-scene=neon],[data-scene=wizard]) .crest{top:-116px}
+:is([data-scene=cassette],[data-scene=pinball],[data-scene=submarine],[data-scene=jukebox],[data-scene=neon],[data-scene=wizard]):root :is(.library,.side){background-color:color-mix(in srgb,var(--well) 94%,transparent)}
+.crest .hub{background-image:url(./scenes/cassette/hub.webp);transform-origin:210px 112px}
+.crest .batl{background-image:url(./scenes/pinball/batl.webp);transform-origin:151.7px 123.8px}
+.crest .batr{background-image:url(./scenes/pinball/batr.webp);transform-origin:268.3px 123.8px}
+.crest .marble{background-image:url(./scenes/pinball/marble.webp)}
+.crest .scope{background-image:url(./scenes/submarine/scope.webp);transform-origin:210px 36.5px}
+.crest .platter{background-image:url(./scenes/jukebox/record.webp);transform-origin:210px 97.2px}
+.crest .hand{background-image:url(./scenes/jukebox/hand.webp)}
+.crest .train{background-image:url(./scenes/neon/train.webp)}
+.crest .owl{background-image:url(./scenes/wizard/owl.webp);transform-origin:107.6px 108px}
+.crest .quill{background-image:url(./scenes/wizard/quill.webp);transform-origin:300px 119.8px}
+.crest .live-art{inset:0;width:420px;height:190px}
+.crest .railway{position:absolute;inset:0;clip-path:inset(0 10px 0 10px)}
+.crest .train,.crest .marble,.crest .hand,.crest .batl,.crest .batr,.crest .quill{filter:drop-shadow(0 2px 2px #0007)}
+.panel .themes{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
+.themes button[data-art]:not([data-art=none]) span{white-space:normal;text-wrap:balance;overflow-wrap:anywhere}
+:root:not([data-scene=none]) .mini .deck{margin-bottom:0;padding-block:4px}
+:root:not([data-scene=none]) .mini .seek{margin:5px 0}
+:root:not([data-scene=none]) .mini .readout{padding-block:4px}

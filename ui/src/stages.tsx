@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import type { Audio } from './vis/audio';
+import { live } from './bridge';
 import { current } from './state';
 import type { Scene } from './theme';
 
@@ -141,4 +142,190 @@ const lava: Stage = {
   },
 };
 
-export const stages: Partial<Record<Scene, Stage>> = { startup, aquarium, arcade, helmet, haunted, lava };
+function lamp(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, power: number) {
+  const light = g.createRadialGradient(x, y, 0, x, y, r);
+  light.addColorStop(0, color); light.addColorStop(1, color + '00');
+  g.fillStyle = light; g.globalAlpha = clamp(power); g.fillRect(x - r, y - r, 2 * r, 2 * r); g.globalAlpha = 1;
+}
+function needle(g: CanvasRenderingContext2D, x: number, y: number, length: number, angle: number) {
+  g.save(); g.translate(x, y); g.rotate(angle);
+  g.fillStyle = '#be2813'; g.beginPath(); g.moveTo(-1.8, 2); g.lineTo(0, -length); g.lineTo(1.8, 2); g.fill();
+  g.fillStyle = '#241910'; g.beginPath(); g.arc(0, 0, 3, 0, TAU); g.fill(); g.restore();
+}
+
+const cassette: Stage = {
+  view: <><div class="head"><span /></div><canvas class="live-art" /><u class="hub" /><u class="hub" /></>,
+  start(el, a) {
+    const g = paper(el, 'live-art', 420, 190), hubs = all(el, 'hub'), rot = [0, 0], vu = [new Spring(390, 25), new Spring(390, 25)];
+    return (dt, on) => {
+      if (!on && dt) return;
+      const at = live.duration ? clamp(live.position / live.duration) : .5;
+      g.clearRect(0, 0, 420, 190);
+      hubs.forEach((hub, i) => {
+        // Tape area is proportional to playing time. Both reels feed the same length each second.
+        const s = i ? 1 : -1, r = Math.sqrt(196 + 420 * (i ? at : 1 - at)), x = 210 + s * 44;
+        rot[i] += dt * 32 / r;
+        move(hub, `translate(${s * 44}px,-22px) rotate(${rot[i].toFixed(3)}rad)`);
+        g.fillStyle = '#241612'; g.beginPath(); g.arc(x, 90, r, 0, TAU); g.fill();
+        g.strokeStyle = '#694332'; g.lineWidth = .75;
+        for (let j = r - 1; j > 13; j -= 2.2) { g.beginPath(); g.arc(x, 90, j, 0, TAU); g.stroke(); }
+        const rms = i ? a.rmsR : a.rmsL, level = clamp(.97 + .32 * Math.log10(rms * a.lift + .001));
+        needle(g, 210 + s * 138, 101, 35, vu[i].to(level, dt) * 1.72 - .86);
+      });
+    };
+  }
+};
+
+const pinball: Stage = {
+  view: <><div class="head"><span /></div><u class="batl" /><u class="batr" /><canvas class="live-art" /><u class="marble" /></>,
+  start(el, a) {
+    const g = paper(el, 'live-art', 420, 190), ball = all(el, 'marble')[0], left = all(el, 'batl')[0], right = all(el, 'batr')[0];
+    const bump = [[-57, 89, 0], [0, 65, 0], [57, 89, 0]], l = new Spring(920, 32), r = new Spring(920, 32);
+    let x = -15, y = 114, vx = 123, vy = -96, kick = 0, side = 1;
+    return (dt, on, beat) => {
+      if (!on && dt) return;
+      if (beat) { side = x < 0 ? -1 : 1; kick = .09; bump[side + 1][2] = 1; }
+      kick -= dt;
+      move(left, `rotate(${-l.to(kick > 0 && side < 0 ? 38 : 0, dt).toFixed(1)}deg)`);
+      move(right, `rotate(${r.to(kick > 0 && side > 0 ? 38 : 0, dt).toFixed(1)}deg)`);
+      for (let n = Math.max(1, Math.ceil(dt / .008)), h = dt / n; n--;) {
+        vy += 160 * h; x += vx * h; y += vy * h;
+        if (Math.abs(x) > 119) { x = Math.sign(x) * 119; vx *= -1; }
+        if (y < 62) { y = 62; vy = Math.abs(vy); }
+        const floor = 139 - Math.min(1, Math.abs(x) / 58) * 22;
+        if (y > floor) { y = floor; vy = -122 - 61 * clamp(a.bass); vx = -Math.sign(x || 1) * (84 + 65 * clamp(a.mid)); }
+        for (const b of bump) {
+          const dx = x - b[0], dy = y - b[1], d = Math.hypot(dx, dy), dot = (dx * vx + dy * vy) / d;
+          if (d < 28 && dot < 0) { vx -= 2 * dot * dx / d; vy -= 2 * dot * dy / d; b[2] = 1; }
+        }
+      }
+      move(ball, `translate(${x.toFixed(1)}px,${(y - 112).toFixed(1)}px)`);
+      g.clearRect(0, 0, 420, 190);
+      for (const b of bump) lamp(g, 210 + b[0], b[1], 29, '#fffad2', (b[2] *= Math.exp(-dt * 8)) + .16 * a.treb);
+    };
+  }
+};
+
+const submarine: Stage = {
+  view: <><div class="head"><span /></div><u class="scope" /><canvas class="live-art" /></>,
+  start(el, a) {
+    const g = paper(el, 'live-art', 420, 190), scope = all(el, 'scope')[0], pressure = new Spring(108, 13), depth = new Spring(42, 9);
+    let t = 0;
+    return (dt, on) => {
+      if (!on && dt) return;
+      t += dt * (.64 + .72 * a.mid); g.clearRect(0, 0, 420, 190);
+      const turn = 1.45 - 1.52 * Math.cos(t);
+      move(scope, `rotateY(${turn.toFixed(3)}rad)`);
+      const facing = Math.sin(turn) ** 4;
+      g.save(); g.translate(210 + Math.cos(turn) * 23, 36.5); g.scale(facing || .001, 1); g.globalAlpha = clamp(facing * 4);
+      for (const [r, color] of [[12, '#5b3f11'], [11, '#fcd586'], [9, '#064849'], [7, '#59ffdc']] as const) {
+        g.fillStyle = color; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill();
+      }
+      g.restore();
+      needle(g, 138.6, 107, 15, depth.to(clamp(a.bass), dt) * 4.46 - 2.23);
+      needle(g, 281.4, 107, 15, pressure.to(clamp(a.treb + a.beat * .26), dt) * 4.46 - 2.23);
+      g.save(); g.beginPath(); g.arc(210, 107, 27, 0, TAU); g.clip();
+      lamp(g, 210, 118, 34, '#00f9cc', .29 + .35 * a.bass);
+      for (let i = 0; i < 10; i++) {
+        const y = 139 - (t * (14 + i * 2) + i * 23) % 64, x = 210 + Math.sin(i * 42) * 17 + 3 * Math.sin(t * 3 + i), r = 1 + i % 4;
+        g.strokeStyle = '#90f7ff99'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+        g.fillStyle = '#fff'; g.fillRect(x - r * .56, y - r * .7, 1.5, 1.5);
+      }
+      g.restore();
+    };
+  }
+};
+
+const jukebox: Stage = {
+  view: <><div class="head"><span /></div><u class="platter" /><canvas class="live-art" /><u class="hand" /></>,
+  start(el, a) {
+    const g = paper(el, 'live-art', 420, 190), disc = all(el, 'platter')[0], hand = all(el, 'hand')[0];
+    let last = '', change = 2, t = 0, spin = 0;
+    return (dt, on) => {
+      if (!on && dt) return;
+      const c = current.value, id = c ? c.id + c.title + c.artist : '';
+      if (last && id && last !== id) change = 0;
+      if (id) last = id;
+      t += dt * (1 + a.mid); change += dt;
+      // Reach, lift the old record out, lower its replacement, then let go.
+      const reach = clamp(Math.min(change, 1.6 - change) * 2.8), lift = clamp(1 - Math.abs(change - .8) * 2.5);
+      spin += dt * (1 - reach) * 2.45;
+      move(hand, `translate(${(113 - 92 * reach).toFixed(1)}px,${(-55 - 36 * lift + 3 * Math.sin(t)).toFixed(1)}px) rotate(-15deg)`);
+      hand.style.opacity = String(.78 + reach * .22);
+      move(disc, `translateY(${(-36 * lift).toFixed(1)}px) scale(${(1 - .5 * lift).toFixed(2)}) rotate(${spin.toFixed(3)}rad)`);
+      disc.style.opacity = String(clamp((1 - lift) * 3));
+      g.clearRect(0, 0, 420, 190);
+      for (const s of [-1, 1]) for (let j = 0; j < 4; j++) {
+        const x = 210 + s * (84.9 + 19.2 * j), h = 53 - j * 17;
+        lamp(g, x, 104 + j * 8, h * .64, j % 2 ? '#ba6aff' : '#66ffde', .21 + .49 * (j % 2 ? a.treb : a.bass));
+        if (j === 3) continue;
+        for (let k = 0; k < 3; k++) {
+          const y = 134 - (t * (7 + k * 3) + 18 * k + 9 * j) % h;
+          g.strokeStyle = '#1937578c'; g.fillStyle = '#ffffffa6'; g.beginPath(); g.arc(x + Math.sin(y * .27), y, 1.3 + k * .32, 0, TAU); g.stroke(); g.fill();
+        }
+      }
+    };
+  }
+};
+
+const neon: Stage = {
+  view: <><div class="head"><span /></div><div class="railway"><u class="train" /></div><canvas class="live-art" /></>,
+  start(el, a) {
+    const g = paper(el, 'live-art', 420, 190), train = all(el, 'train')[0];
+    const rain = Array.from({ length: 66 }, () => [some(8, 415), some(21, 146), some(87, 170)]);
+    let x = -81, t = 0, flash = 0;
+    return (dt, on, beat) => {
+      if (!on && dt) return;
+      t += dt; x += dt * (94 + 31 * a.bass); if (x > 514) x = -259;
+      move(train, `translateX(${x.toFixed(1)}px)`);
+      g.clearRect(0, 0, 420, 190);
+      flash = beat ? 1 : flash * Math.exp(-dt * 6);
+      lamp(g, 104, 81, 42, '#ff2b85', .22 + .46 * flash);
+      lamp(g, 316, 86, 45, '#24f9ff', .12 + a.treb * (.38 + Math.sin(t * 14) * .19));
+      if (x < 151) lamp(g, 258 + x, 117, 15, '#ffeac7', .66);
+      g.beginPath(); g.strokeStyle = '#abdcff82'; g.lineWidth = .86;
+      for (const d of rain) {
+        d[1] += dt * d[2]; if (d[1] > 146) { d[1] = 22; d[0] = some(23, 409); }
+        const x = d[0] - d[1] * .128;
+        g.moveTo(x, d[1]); g.lineTo(x - 1, d[1] + d[2] * .051);
+      }
+      g.stroke();
+    };
+  }
+};
+
+const wizard: Stage = {
+  view: <><div class="head"><span /></div><u class="owl" /><canvas class="live-art" /><u class="quill" /></>,
+  start(el, a) {
+    const g = paper(el, 'live-art', 420, 190), owl = all(el, 'owl')[0], quill = all(el, 'quill')[0], nod = new Spring(147, 13), read = meter(a, 48, 8);
+    let t = 0, kick = 0;
+    return (dt, on, beat) => {
+      if (!on && dt) return;
+      t += dt * (.78 + a.mid * .52); kick = beat ? 1 : kick * Math.exp(-dt * 9);
+      move(owl, `rotate(${nod.to(2 * Math.sin(t * 1.6) + 5 * kick, dt).toFixed(1)}deg) scaleY(${(1 + .019 * Math.sin(t * 2.1)).toFixed(3)})`);
+      g.clearRect(0, 0, 420, 190);
+      const pen = t * 15 % 56, nib = (i: number) => 120 + 1.6 * Math.sin(i * 2) - 2 * Math.cos(i * .83);
+      move(quill, `translate(${(pen - 16).toFixed(1)}px,${(nib(pen) - 120).toFixed(1)}px) rotate(${(5 * Math.sin(pen * 1.64)).toFixed(1)}deg)`);
+      g.strokeStyle = '#5a2512'; g.lineWidth = 1.06; g.beginPath();
+      for (let i = 0; i < pen; i += .5) g.lineTo(284 + i, nib(i));
+      g.stroke();
+      for (const [x, y] of [[37, 69], [382, 84]]) {
+        const h = 18 + a.treb * 8 + 1.8 * Math.sin(x + t * 13), tip = x + 3.3 * Math.sin(t * 7 + x);
+        lamp(g, x, y - 9, h * 1.61, '#ff8800', .76 + a.bass * .21);
+        g.fillStyle = '#ffbc35'; g.beginPath(); g.moveTo(tip, y - h); g.bezierCurveTo(x - 1, y - h * .71, x - 15, y + 3, x, y); g.bezierCurveTo(x + 11, y - 1, x + 1, y - 11, tip, y - h); g.fill();
+        g.fillStyle = '#fffccb'; g.beginPath(); g.ellipse(x, y - 5, 3, 6, 0, 0, TAU); g.fill();
+      }
+      const v = read(dt, on);
+      lamp(g, 210, 85, 42, '#62e4ff', .4 + .42 * a.bass);
+      g.save(); g.translate(210, 85); g.rotate(t * .47); g.strokeStyle = '#eeffffcd'; g.lineWidth = 1.5;
+      g.beginPath();
+      for (let i = 0; i < 96; i++) {
+        const r = 14 + 21 * v[i < 48 ? i : 95 - i], u = i * TAU / 96;
+        g.lineTo(r * Math.cos(u), r * Math.sin(u));
+      }
+      g.closePath(); g.stroke(); g.restore();
+    };
+  }
+};
+
+export const stages: Partial<Record<Scene, Stage>> = { startup, aquarium, arcade, helmet, haunted, lava, cassette, pinball, submarine, jukebox, neon, wizard };
