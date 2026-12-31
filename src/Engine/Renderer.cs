@@ -32,6 +32,8 @@ internal sealed class Feed : IDisposable
     internal volatile bool Eof;
     internal volatile Plan Plan;
     internal Feed? Next;
+    internal Blend? Intro;
+    internal volatile Feed? Blending;
     internal readonly bool Compatible;
     public Feed(TrackSource track, Decoder decoder, double start, EngineSettings settings, ISink sink, int keep, AudioFormat? previous = null)
     {
@@ -100,7 +102,7 @@ internal sealed class Renderer
 
     // Output-frame history includes underrun silence so that the clock cannot
     // accidentally advance the file position during a starvation interval.
-    internal readonly record struct Stamp(Metadata? Info, double Seconds, Plan? Plan, float L, float R, bool Transition);
+    internal readonly record struct Stamp(Metadata? Info, double Seconds, Plan? Plan, float L, float R, bool Transition, Blend? Mix = null);
     readonly Stamp[] history;
     readonly int mask;
     internal long Submitted => Volatile.Read(ref written);
@@ -160,11 +162,20 @@ internal sealed class Renderer
         return output.Rate;
     }
 
-    static double Number(int raw, bool floating)
+    internal static double Number(int raw, bool floating)
     {
         if (!floating) return raw / 2147483648d;
         float f = BitConverter.Int32BitsToSingle(raw);
         return float.IsFinite(f) ? f : 0;
+    }
+
+    void Mix(Span<double> frame, Blend mix, long at)
+    {
+        int i = (int)(at - mix.Start);
+        if ((uint)i >= mix.Length) return;
+        var (b, a) = Math.SinCos(Math.PI * .5 * i / (mix.Length - 1));
+        for (int c = 0; c < input.Channels; c++)
+            frame[c] = a * frame[c] + b * mix.Samples[i * input.Channels + c];
     }
 
     // Mirrored sliding input window. Keep phase, history and filters across
@@ -172,7 +183,7 @@ internal sealed class Renderer
     void Convert(Feed feed, long limit, Span<double> frame)
     {
         int half = sinc!.Half;
-        var next = Volatile.Read(ref feed.Next);
+        var next = feed.Blending ?? Volatile.Read(ref feed.Next);
         if (loaded > limit && !ReferenceEquals(next, lookahead))
         {
             // SetNext may replace data already prefetched into the right wing.
@@ -192,10 +203,10 @@ internal sealed class Renderer
             }
             int start = from == null ? 0 : ((int)offset & from.Mask) * input.Channels;
             for (int c = 0; c < input.Channels; c++)
-            {
-                double x = offset < 0 || from == null ? 0 : Number(from.Data[start+c], input.IsFloat);
-                window[c][cursor] = window[c][cursor + 2 * half] = x;
-            }
+                frame[c] = offset < 0 || from == null ? 0 : Number(from.Data[start+c], input.IsFloat);
+            if (from == feed && next?.Intro is { } mix) Mix(frame, mix, feed.First + offset);
+            for (int c = 0; c < input.Channels; c++)
+                window[c][cursor] = window[c][cursor + 2 * half] = frame[c];
             if (++cursor == 2 * half) cursor = 0;
             loaded++;
         }
@@ -279,9 +290,21 @@ internal sealed class Renderer
             long absolute = baseFrame + i;
             bool eof = feed.Eof;
             long limit = Volatile.Read(ref feed.Written);
-            if (Faded < 0 && eof && index >= limit && Volatile.Read(ref feed.Next) is { Compatible: true } upcoming)
+            // Claim the preloaded file before the first mixed sample, including
+            // the right wing of the resampler. Queue edits can still win up to here.
+            var partner = feed.Blending;
+            if (Faded < 0 && partner == null && Volatile.Read(ref feed.Next) is { Intro: { } intro } pending &&
+                feed.First + index + feed.Keep >= intro.Start &&
+                Interlocked.CompareExchange(ref feed.Next, feed, pending) == pending)
+                feed.Blending = partner = pending;
+            if (partner?.Intro is { } blend && blend.End - feed.First <= limit)
             {
-                if (Interlocked.CompareExchange(ref feed.Next, feed, upcoming) == upcoming)
+                limit = blend.End - feed.First;
+                eof = true;
+            }
+            if (Faded < 0 && eof && index >= limit && (partner ?? Volatile.Read(ref feed.Next)) is { Compatible: true } upcoming)
+            {
+                if (partner != null || Interlocked.CompareExchange(ref feed.Next, feed, upcoming) == upcoming)
                 {
                     Volatile.Write(ref End, -1);
                     if (sinc != null && loaded > limit && !ReferenceEquals(upcoming, lookahead))
@@ -293,6 +316,7 @@ internal sealed class Renderer
                     loaded -= limit;
                     lookahead = null;
                     Current = feed = upcoming;
+                    partner = null;
                     eof = feed.Eof;
                     limit = Volatile.Read(ref feed.Written);
                 }
@@ -311,11 +335,16 @@ internal sealed class Renderer
                 break;
             }
             starved = false;
-            var plan = feed.Plan;
+            var mix = partner?.Intro;
+            long at = feed.First + index;
+            if (mix != null && at < mix.Start) mix = null;
+            bool incoming = mix != null && at - mix.Start >= mix.Length / 2;
+            var owner = incoming ? partner! : feed;
+            var plan = owner.Plan;
             dsp.Update(plan);
             if (FadeOut) fade = Math.Max(0, fade - 1);
             else if (fade < fadeLength) fade++;
-            bool changing = dsp.Changing || fade != fadeLength;
+            bool changing = dsp.Changing || fade != fadeLength || mix != null;
             bool direct = !changing && !plan.Process && !plan.Reduce && sinc == null &&
                 !input.IsFloat && !output.Float && input.Channels == output.Channels;
             int start = ((int)index & feed.Mask) * input.Channels;
@@ -330,7 +359,10 @@ internal sealed class Renderer
             else
             {
                 if (sinc == null)
+                {
                     for (int c = 0; c < input.Channels; c++) src[c] = Number(feed.Data[start+c], input.IsFloat);
+                    if (mix != null) Mix(src, mix, at);
+                }
                 else Convert(feed, limit, src);
                 Map(src, frame);
                 double gain = dsp.Process(frame) * fade / fadeLength;
@@ -345,8 +377,9 @@ internal sealed class Renderer
             phase += input.SampleRate;
             index += phase / output.Rate;
             phase %= output.Rate;
-            double seconds = (feed.First + index + (double)phase / output.Rate) / input.SampleRate;
-            history[(int)absolute & mask] = new(feed.Info, seconds, plan, l, r, changing);
+            double pos = feed.First + index + (double)phase / output.Rate;
+            if (incoming) pos = mix!.Incoming(pos - mix.Start);
+            history[(int)absolute & mask] = new(owner.Info, pos / input.SampleRate, plan, l, r, changing, mix);
             bytes = bytes[output.Bytes..];
             if (fade == 0) Volatile.Write(ref Faded, absolute + 1);
         }

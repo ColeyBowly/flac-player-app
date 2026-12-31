@@ -98,6 +98,12 @@ internal sealed class Plan
     internal readonly Peak[] Peaks = new Peak[10];
     internal readonly bool Equalize, Process, Reduce;
     internal readonly SignalPath Path;
+    SignalPath? blending;
+    internal SignalPath Blending => blending ??= Path with
+    {
+        BitPerfect = false, Dithered = Path.Output?.IsFloat == false && Volume != 0,
+        Changes = ["Blending songs", .. Path.Changes]
+    };
 
     internal Plan(EngineSettings settings, TrackSource track, AudioFormat source, string codec, bool lossless,
         EndpointFormat output, OutputMode mode, string device, string? fallback)
@@ -188,7 +194,8 @@ internal sealed class Dsp
             volume = plan.Volume;
             eq = plan.Equalize;
         }
-        else if (gain != plan.Gain || volume != plan.Volume || !peaks.AsSpan().SequenceEqual(plan.Peaks))
+        else if (gain != plan.Gain || volume != plan.Volume ||
+            (eq || plan.Equalize) && !peaks.AsSpan().SequenceEqual(plan.Peaks))
         {
             eq |= plan.Equalize;
             remaining = ramp;
