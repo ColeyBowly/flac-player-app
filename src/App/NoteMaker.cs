@@ -128,7 +128,8 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
                 if (p.ExitCode != 0 || !File.Exists(file)) { var said = await errors; throw new InvalidOperationException($"The note maker stopped ({p.ExitCode}). {last} {said[Math.Max(0, said.Length - 600)..]}"); }
                 return await File.ReadAllTextAsync(file, stop);
             }
-            var text = await Make(o, .95, null, v => progress(v * share)); var runs = lead ? Runs(text, level) : []; if (runs.Length == 0) return Read(text, part, level);
+            var text = await Make(o, .95, null, v => progress(v * share)); if (Ear.MendBeats(beats)) text = await Make(Path.Combine(o, "again"), .95, null, v => progress(v * share)); // rare, and then right for every part and level
+            var ear = part == "guitar" ? await Task.Run(() => Ear.Load(split), stop) : null; var runs = lead ? Runs(text, level) : []; if (runs.Length == 0) return Read(text, part, level, ear: ear);
             // Solos are drawn again on their own, this time without chance, and then both drafts and the melody are weighed against each other. The song can be played without that.
             string? again = null; var tunes = new Solos.Heard?[runs.Length];
             try
@@ -137,7 +138,7 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
                 if (solos?.Ready == true) tunes = await Task.Run(() => { var pcm = new AudioFiles().Stereo(song, 0, stop, out var rate); return runs.Select(r => (Solos.Heard?)solos.Hear(pcm, rate, r.Start - 1, r.End + 1.5, stop)).ToArray(); }, stop);
             }
             catch (Exception e) when (e is InvalidOperationException or IOException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException) { Store.Log($"Solo: {e.Message}"); }
-            return Read(text, part, level, again, tunes);
+            return Read(text, part, level, again, tunes, ear);
         }
         finally { _one.Release(); }
     }
@@ -157,7 +158,7 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
     // ---- reading what it wrote ----
     [GeneratedRegex(@"\[(\w+)\]\s*\{([^}]*)\}")] private static partial Regex Section();
     /// <summary>Turns a .chart file, which counts in ticks of a beat, into seconds and the game's lanes.</summary>
-    public static Chart.Map Read(string text, string part, int level, string? again = null, Solos.Heard?[]? heard = null)
+    public static Chart.Map Read(string text, string part, int level, string? again = null, Solos.Heard?[]? heard = null, Ear? ear = null)
     {
         var sections = Section().Matches(text).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value); IEnumerable<(int At, string[] What)> Lines(string name) => NoteMaker.Lines(sections, name);
         var (res, Sec) = Clock(sections);
@@ -169,7 +170,9 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             var second = again is null ? null : Marks(NoteMaker.Lines(Section().Matches(again).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value), track), false);
             for (var i = 0; i < runs.Length; i++) Solos.Shape(made, second, runs[i].From, runs[i].To, res, Sec, level == 3 ? .056 : .085, heard is { } all && i < all.Length ? all[i] : null);
         }
+        ear?.Fill(made, res, Sec, level);
         var at = Thin([.. made.Where(n => n.Value.Bits != 0)], n => Sec(n.Key), n => n.Key % (4 * res) == 0 ? 0 : n.Key % (2 * res) == 0 ? 1 : n.Key % res == 0 ? 2 : n.Key % (res / 2) == 0 ? 3 : 4, level switch { 0 => .5, 1 => .25, _ => 0 }); var o = new List<double>(at.Length * 3); int top = Chart.Lanes[level], was = 0, wasAt = -99999; var frets = drums ? [] : Frets(at, n => n.Key / (2 * res), n => n.Value.Bits, top);
+        if (level > 0) ear?.Follow([.. at.Select(n => Sec(n.Key))], frets, top, t => runs.Any(r => t >= r.Start && t < r.End));
         for (var i = 0; i < at.Length; i++)
         {
             var (t, (bits, marks, ticks)) = (at[i].Key, at[i].Value); int lanes; double held = 0;

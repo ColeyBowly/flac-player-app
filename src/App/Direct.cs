@@ -4,20 +4,27 @@ using NAudio.CoreAudioApi;
 
 namespace Faceplate.App;
 
-// Direct for Spotify and Apple Music. They play into an output nobody listens to (VB-Audio Cable), Faceplate picks the sound up on the way there,
-// before the cable's own driver touches it, and plays it through a second engine with the same output, volume and equalizer as files.
+// Direct for Spotify and Apple Music. They play into an output nobody listens to (one the user picks, Steam's or VB-Audio Cable), Faceplate picks the sound up on the way there,
+// before that output's own driver touches it, and plays it through a second engine with the same output, volume and equalizer as files.
 sealed partial class MainForm
 {
     PlayerEngine? _direct; ProcessAudio? _passing; Streaming.Park? _park; long _quietSince, _startedAt, _parkAt, _lostSince; bool _givenUp;
 
-    /// <summary>Finds the cable, unless it is itself what the user listens to.</summary>
-    static Streaming.Park? FindPark(string? output)
+    /// <summary>Outputs known to be silent, best first. Steam's comes before the cable, because people use the cable to send sound to calls, and the music would go along.</summary>
+    internal static readonly string[] SilentOutputs = ["Speakers (Steam Streaming Speakers)", "CABLE Input"];
+    /// <summary>Which output to send a service through: the one the user picked, or else a silent one (first any that a service's app already plays into), but never the one being listened to. A pick that is missing is not replaced, because another output might be heard.</summary>
+    internal static string? PickPark(IEnumerable<(string Id, string Name)> all, string? output, string? chosen, Func<string, bool>? used = null)
+    {
+        var rest = all.Where(d => d.Id != output).ToList(); if (chosen is not null) return rest.Any(d => d.Id == chosen) ? chosen : null;
+        var silent = SilentOutputs.Select(n => rest.FirstOrDefault(d => d.Name.StartsWith(n)).Id).OfType<string>().ToList(); return (silent.Count > 1 && used != null ? silent.FirstOrDefault(used) : null) ?? silent.FirstOrDefault();
+    }
+    Streaming.Park? FindPark(string? output, string? chosen)
     {
         try
         {
             using var all = new MMDeviceEnumerator(); if (output is null) { using var d = all.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia); output = d.ID; }
-            foreach (var d in all.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)) using (d)
-                if (d.FriendlyName.StartsWith("CABLE Input")) { using var c = d.AudioClient; return d.ID == output ? null : new(d.ID, "CABLE Input", c.MixFormat.SampleRate); }
+            var list = new List<(string, string)>(); foreach (var d in all.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)) using (d) list.Add((d.ID, d.FriendlyName));
+            if (PickPark(list, output, chosen, d => _streams.Any(x => x.AppPlaysInto(d))) is { } id) { using var d = all.GetDevice(id); using var c = d.AudioClient; return new(id, d.FriendlyName, c.MixFormat.SampleRate); }
         }
         catch (System.Runtime.InteropServices.COMException) { }
         return null;
@@ -30,8 +37,8 @@ sealed partial class MainForm
         {
             if (Environment.TickCount64 - _parkAt > 3000)
             {
-                _parkAt = Environment.TickCount64; var output = _cfg.DeviceId; var on = _cfg.Mode == OutputMode.Exclusive && !_givenUp;
-                var park = on ? await Task.Run(() => FindPark(output)) : null; if (IsDisposed || _closing.IsCancellationRequested) return;
+                _parkAt = Environment.TickCount64; var output = _cfg.DeviceId; var chosen = _settings.Through; var on = _cfg.Mode == OutputMode.Exclusive && !_givenUp;
+                var park = on ? await Task.Run(() => FindPark(output, chosen)) : null; if (IsDisposed || _closing.IsCancellationRequested) return;
                 if (park != _park) { _park = park; _engine.Configure(ForEngine(_cfg)); PushStream(); } foreach (var x in _streams) await x.ParkOn(park);
             }
             var ready = _park != null && _streamActive && _stream.Parked ? _stream.Audio : null; var playing = ready != null && _stream.Now is { Playing: true };
@@ -52,7 +59,7 @@ sealed partial class MainForm
         }
         catch (Exception e) { Store.Log(e); }
     }
-    void StopPassing() { if (_passing is null) return; _passing.End(); _passing = null; _direct?.Stop(); PushStream(); }
+    void StopPassing() { if (_passing is null) return; if (_passing.Lost > 0) Store.Log($"Direct: Windows dropped {_stream.Name}'s sound {_passing.Lost} times."); _passing.End(); _passing = null; _direct?.Stop(); PushStream(); }
     // Never leave a service playing where nobody can hear it.
     void GiveUp(string why)
     {

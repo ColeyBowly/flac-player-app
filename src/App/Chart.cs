@@ -34,7 +34,7 @@ sealed class Chart(IAudioFiles files, Stems stems, NoteMaker? maker = null)
 
     static string Cached(Track t, Part part) => Path.Combine(Store.CacheDir("charts"), Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{Version}|{t.Path}|{t.Size}|{t.Modified}")))[..24] + (part == Part.Everything ? "" : "-" + part.ToString().ToLowerInvariant()) + ".json");
 
-    string Made(Track t, Part part, int level) => Cached(t, part)[..^5] + $"-{level}-{(part == Part.Guitar ? "f3c" : "f3b")}.json";
+    string Made(Track t, Part part, int level) => Cached(t, part)[..^5] + $"-{level}-{(part == Part.Guitar ? "f3d" : "f3b")}.json";
     /// <summary>The networks' notes for a part if they were written before, or null. Never starts any work.</summary>
     public string? Kept(Track t, Part part, int level) { var file = Made(t, part, level); try { return File.Exists(file) ? File.ReadAllText(file) : null; } catch (IOException) { return null; } }
     /// <summary>The map for one part of a song. The first time anything but the whole song is asked for, all four instruments are made together.</summary>

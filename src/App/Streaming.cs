@@ -178,7 +178,15 @@ sealed class Streaming : IDisposable
         }
         finally { _routing.Release(); }
     }
-    /// <summary>Whether the app has sound open on the parking output.</summary>
+    /// <summary>Safe on any thread.</summary>
+    public bool AppPlaysInto(string device)
+    {
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("FACEPLATE_NO_APPS") != null) return false;
+#endif
+        return AppIsOn(device, _site.Processes);
+    }
+    /// <summary>Whether the app has sound open on that output.</summary>
     static bool AppIsOn(string device, string[] processes)
     {
         using var all = new NAudio.CoreAudioApi.MMDeviceEnumerator(); using var d = all.GetDevice(device); var s = d.AudioSessionManager.Sessions; var ids = processes.SelectMany(Process.GetProcessesByName).Select(p => { using (p) return p.Id; }).ToHashSet();
