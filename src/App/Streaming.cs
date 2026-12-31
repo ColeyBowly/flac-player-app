@@ -28,10 +28,10 @@ sealed class Streaming : IDisposable
         (() => { // The site holds the microphone permission while its sound goes to another output (see Route), so no page or frame gets to use it.
           const no = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')); if (window.MediaDevices) MediaDevices.prototype.getUserMedia = no;
           Navigator.prototype.webkitGetUserMedia = (_, __, f) => f?.(new DOMException('Permission denied', 'NotAllowedError')); delete window.webkitSpeechRecognition; delete window.SpeechRecognition;
-          if (window.__faceplate || top !== window) return; const s = navigator.mediaSession, keys = {}; let pos = null, was = false, seen = 0, sink = '', moved = []; const players = new Set(), mixers = new Set(), mixed = new WeakSet(), asleep = new WeakSet(), play = HTMLMediaElement.prototype.play;
+          if (window.__faceplate || top !== window) return; const s = navigator.mediaSession, keys = {}; let pos = null, was = false, seen = 0, sink = '', moved = []; const heard = new Set(), players = new Set(), mixers = new Set(), mixed = new WeakSet(), asleep = new WeakSet(), play = HTMLMediaElement.prototype.play;
           // Plays through the output Faceplate chose, so it can be picked up there. Never waits long: a page's player must not hang on this.
           const soon = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]), mute = p => !!p.srcObject && !p.srcObject.getAudioTracks?.().length; // drawings that only look like a player
-          HTMLMediaElement.prototype.play = function () { if (mute(this)) return play.call(this); const own = !mixed.has(this), wait = () => new Promise(r => { moved.push(r); setTimeout(r, 1500); }); if (own) players.add(this);
+          HTMLMediaElement.prototype.play = function () { if (mute(this)) return play.call(this); heard.delete(this); heard.add(this); if (heard.size > 30) heard.delete([...heard].find(p => p.paused)); const own = !mixed.has(this), wait = () => new Promise(r => { moved.push(r); setTimeout(r, 1500); }); if (own) players.add(this);
             return (own ? this.sinkId === sink : !open().some(left)) ? play.call(this) : (own ? soon(this.setSinkId(sink).catch(wait), 2000) : wait()).then(() => play.call(this)); };
           // A page can play through a mixer of its own, as Spotify does for its equalizer. Then the mixer's output counts and the player's does not.
           const Mixer = window.AudioContext, feed = Mixer.prototype.createMediaElementSource, Source = window.MediaElementAudioSourceNode, mix = e => { mixed.add(e); players.delete(e); };
@@ -50,6 +50,8 @@ sealed class Streaming : IDisposable
           window.__faceplate = {
             async route(name) { try { const id = name ? (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.label.startsWith(name))?.deviceId : ''; if (id == null) return false;
               if (sink !== id) all().forEach(p => tries.delete(p)); sink = id; await Promise.all(all().map(p => soon(move(p).catch(() => {}), 1200))); moved.splice(0).forEach(f => f()); return !id || this.parked(); } catch { return false; } },
+            // The player the song comes from: the longest one running, or else the last one that ran. Clips that loop under a cover are short and muted.
+            song() { const a = [...heard].filter(p => !p.error && p.duration > 0 && (!p.muted || p.duration > 60)), on = a.filter(p => !p.paused && !p.ended).sort((x, y) => y.duration - x.duration); return on[0] ?? a.at(-1); },
             // Everything that can be heard goes where it should.
             left() { return all().some(left); },
             parked() { const a = all(); return !!sink && a.every(p => p.sinkId === sink || !sounds(p)); },
@@ -59,12 +61,12 @@ sealed class Streaming : IDisposable
         """;
     // Remembers the handlers the player gives the browser for media keys, so our buttons can press the same ones.
     const string SpotifyPage = """
-          const text = id => document.querySelector(`[data-testid="${id}"]`)?.textContent ?? '', secs = t => t.replace('-', '').split(':').reduce((a, b) => a * 60 + +b, 0) || 0;
           Object.assign(window.__faceplate, {
-            now() { const m = s.metadata; if (!m || !m.title) return null; const playing = s.playbackState === 'playing', art = [...(m.artwork ?? [])].at(-1)?.src ?? '';
+            // The page names the song for the media keys, but does not say there whether it plays or how far it is. Its player knows both.
+            now() { const m = s.metadata; if (!m || !m.title) return null; const p = this.song(), playing = s.playbackState === 'playing' || s.playbackState === 'none' && !!p && !p.paused && !p.ended, art = [...(m.artwork ?? [])].at(-1)?.src ?? '';
               // Hold the clock where it was if the page pauses or resumes without reporting its position.
               if (pos && playing !== was) { if (was && pos.at < seen) pos.position += (performance.now() - pos.at) / 1000 * (pos.playbackRate || 1); pos.at = performance.now(); } was = playing; seen = performance.now();
-              return { playing, title: m.title, artist: m.artist, album: m.album, art, position: pos ? pos.position + (playing ? (performance.now() - pos.at) / 1000 * (pos.playbackRate || 1) : 0) : secs(text('playback-position')), duration: pos ? pos.duration : secs(text('playback-duration')), from: 'web' }; },
+              return { playing, title: m.title, artist: m.artist, album: m.album, art, position: pos ? pos.position + (playing ? (performance.now() - pos.at) / 1000 * (pos.playbackRate || 1) : 0) : p?.currentTime ?? 0, duration: pos ? pos.duration : p && isFinite(p.duration) ? p.duration : 0, from: 'web' }; },
             press(a, x) { if (keys[a]) { keys[a]({ action: a, ...x }); return true; } return false; } });
         """;
     // Apple's page carries its public player object, MusicKit, which reports whole seconds; the audio element knows the time more finely.
