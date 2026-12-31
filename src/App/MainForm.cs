@@ -268,6 +268,7 @@ sealed partial class MainForm : Form
             case "cableSite": OpenWeb("https://vb-audio.com/Cable/"); return null;
             case "spotifyDashboard": OpenWeb("https://developer.spotify.com/dashboard"); return null;
             case "spotifyShow": if (Str("uri").Split(':') is ["spotify", "track", var song] && song.All(char.IsAsciiLetterOrDigit)) OpenWeb("https://open.spotify.com/track/" + song); return null;
+            case "copyRoom": if (Str("code") is { Length: 15 } room && room.All(char.IsAsciiLetterOrDigit)) Clipboard.SetText(room); return true;
             case "copyRedirect": Clipboard.SetText(SpotifyApi.Redirect); return null;
             case "spotifyLists": return await _spotifyApi.Playlists();
             case "spotifyMatch": { var t = Find(); return await _spotifyApi.Match(t, await Task.Run(() => Library.Isrc(t.Path))); }

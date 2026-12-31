@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { cleanCode, displayCode, Duet, limit, validCode, validName } from './duet';
 import { LEVELS } from './highway';
-import { act, type Part } from './state';
+import { act, say, type Part } from './state';
 import './duet.css';
 
 const credit = <p class="credit">Built with <button class="link" onClick={() => act('autochartSite')}>Autochart</button> · Non-commercial use</p>;
@@ -26,11 +26,11 @@ export function Invite({ open, back }: { open(host: boolean, name: string, code:
 
 export function Lobby({ room: d, parts, leave }: { room: Duet; parts: [Part, string, string][]; leave(): void }) {
   const { song, pick, theirs, common } = d, lock = d.ready || d.closed;
-  const status = d.closed ? d.message : d.problem || d.message || (d.phase === 'waiting' ? d.host ? 'Read this code to your friend.' : 'Looking for the room…'
+  const status = d.closed ? d.message : d.problem || d.message || (d.phase === 'waiting' ? d.host ? 'Send or read this code to your friend.' : 'Looking for the room…'
     : d.phase === 'sync' ? 'Lining up both starts…' : d.ready ? 'Waiting for your friend…' : !theirs ? 'Checking both recordings…'
       : !d.chart ? 'Getting your notes…' : d.chart.levels[pick.level]!.length / 3 + ' notes · Ready when you are');
   return <div class="sheet duet" role="dialog" aria-label="Room">
-    <header><div><p>{d.host ? 'Your room' : 'Room code'}</p><h2 class="roomCode">{displayCode(d.code)}</h2></div><button class="btn" onClick={leave}>{d.closed ? 'Back' : 'Leave room'}</button></header>
+    <header><div><p>{d.host ? 'Your room' : 'Room code'}</p><h2 class="roomCode">{displayCode(d.code)}</h2></div>{d.host && !d.friend && !d.closed && <button class="btn" onClick={async () => { if (await act('copyRoom', { code: d.code })) say('Code copied'); }}>Copy code</button>}<button class="btn" onClick={leave}>{d.closed ? 'Back' : 'Leave room'}</button></header>
     <div class="players">
       <div><strong>{d.name} · You</strong><p>{pick.part} · {LEVELS[pick.level]}</p>{d.ready && <b>Ready</b>}</div>
       <div><strong>{d.friend || 'Waiting for a friend'}</strong>{theirs && <p>{theirs.part} · {LEVELS[theirs.level]}</p>}{d.otherReady && <b>Ready</b>}</div>
