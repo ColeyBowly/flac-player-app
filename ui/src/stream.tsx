@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { call } from './bridge';
 import { act, full, mini, SERVICES, step, stream, type Service } from './state';
 import { adding } from './add';
+import { reporting } from './report';
 import { Icon } from './icons';
 
 /** A gap in the page. The host lays the service's own web player exactly over it. */
@@ -10,7 +11,7 @@ export function StreamPane({ site }: { site: Service }) {
   const open = () => { setError(''); call('streamOpen', { site }).catch(e => setError(e.message)); };
   useEffect(() => {
     open();
-    let last = ''; const place = () => { const r = ref.current!.getBoundingClientRect(), d = devicePixelRatio, b = { site, x: r.left * d, y: r.top * d, w: r.width * d, h: r.height * d, show: !full.value && !mini.value && !adding.value }, k = JSON.stringify(b); if (k !== last) { last = k; act('streamPlace', b); } };
+    let last = ''; const place = () => { const r = ref.current!.getBoundingClientRect(), d = devicePixelRatio, b = { site, x: r.left * d, y: r.top * d, w: r.width * d, h: r.height * d, show: !full.value && !mini.value && !adding.value && !reporting.value }, k = JSON.stringify(b); if (k !== last) { last = k; act('streamPlace', b); } };
     let raf = 0; const loop = () => { place(); raf = requestAnimationFrame(loop); }; loop();
     return () => { cancelAnimationFrame(raf); act('streamPlace', { site, x: 0, y: 0, w: 0, h: 0, show: false }); };
   }, []);

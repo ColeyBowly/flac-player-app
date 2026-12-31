@@ -54,7 +54,7 @@ sealed partial class MainForm
     // Never leave a service playing where nobody can hear it.
     void GiveUp(string why)
     {
-        _givenUp = true; StopPassing(); _park = null; foreach (var x in _streams) _ = x.ParkOn(null); PushStream();
+        Store.Log($"Direct: {why} ({_stream.Now?.From})"); _givenUp = true; StopPassing(); _park = null; foreach (var x in _streams) _ = x.ParkOn(null); PushStream();
         Toast(_stream.Now?.From == "app" ? $"{why} Set the {_stream.Name} app's output back to your speakers." : $"{why} {_stream.Name} is back on the normal Windows output.", true);
     }
     void RetryPassing() { _givenUp = false; _parkAt = 0; PassOn(); }

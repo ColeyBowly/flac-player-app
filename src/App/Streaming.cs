@@ -25,16 +25,29 @@ sealed class Streaming : IDisposable
 {
     // Runs in the service's page. Sound goes to the output Faceplate chose, so it can be picked up there.
     const string Common = """
-        (() => { if (window.__faceplate || top !== window) return; const s = navigator.mediaSession, keys = {}; let pos = null, was = false, seen = 0, sink = '', moved = []; const players = new Set(), play = HTMLMediaElement.prototype.play;
+        (() => { // The site holds the microphone permission while its sound goes to another output (see Route), so no page or frame gets to use it.
+          const no = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')); if (window.MediaDevices) MediaDevices.prototype.getUserMedia = no;
+          Navigator.prototype.webkitGetUserMedia = (_, __, f) => f?.(new DOMException('Permission denied', 'NotAllowedError')); delete window.webkitSpeechRecognition; delete window.SpeechRecognition;
+          if (window.__faceplate || top !== window) return; const s = navigator.mediaSession, keys = {}; let pos = null, was = false, seen = 0, sink = '', moved = []; const players = new Set(), mixers = new Set(), mixed = new WeakSet(), asleep = new WeakSet(), play = HTMLMediaElement.prototype.play;
           // Plays through the output Faceplate chose, so it can be picked up there.
-          HTMLMediaElement.prototype.play = function () { players.add(this); return this.sinkId === sink ? play.call(this) : this.setSinkId(sink).catch(() => new Promise(r => { moved.push(r); setTimeout(r, 1500); })).then(() => play.call(this)); };
+          HTMLMediaElement.prototype.play = function () { const own = !mixed.has(this), wait = () => new Promise(r => { moved.push(r); setTimeout(r, 1500); }); if (own) players.add(this);
+            return (own ? this.sinkId === sink : open().every(c => c.sinkId === sink)) ? play.call(this) : (own ? this.setSinkId(sink).catch(wait) : wait()).then(() => play.call(this)); };
+          // A page can play through a mixer of its own, as Spotify does for its equalizer. Then the mixer's output counts and the player's does not.
+          const Mixer = window.AudioContext, feed = Mixer.prototype.createMediaElementSource, Source = window.MediaElementAudioSourceNode, mix = e => { mixed.add(e); players.delete(e); };
+          window.AudioContext = class AudioContext extends Mixer { constructor(o) { super(o); mixers.add(this); }
+            suspend() { asleep.add(this); return super.suspend(); } resume() { asleep.delete(this); return super.resume(); } };
+          // Changing a mixer's output can leave it paused.
+          const move = async p => { if (p.sinkId === sink) return; await p.setSinkId(sink); if (mixers.has(p) && !asleep.has(p)) await Promise.race([p.resume().catch(() => {}), new Promise(r => setTimeout(r, 1000))]); };
+          Mixer.prototype.createMediaElementSource = function (e) { const n = feed.call(this, e); mix(e); return n; };
+          window.MediaElementAudioSourceNode = class MediaElementAudioSourceNode extends Source { constructor(c, o) { super(c, o); mix(o.mediaElement); } };
+          const open = () => [...mixers].filter(c => c.state !== 'closed' || !mixers.delete(c));
           const set = s.setActionHandler.bind(s), state = s.setPositionState.bind(s);
           s.setActionHandler = (a, f) => { keys[a] = f; return set(a, f); };
           s.setPositionState = p => { pos = p && p.duration ? { ...p, at: performance.now() } : null; return state(p); };
           window.__faceplate = {
             async route(name) { try { const id = name ? (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.label.startsWith(name))?.deviceId : ''; if (id == null) return false;
-              sink = id; for (const p of players) await p.setSinkId(sink); moved.splice(0).forEach(f => f()); return true; } catch { return false; } },
-            parked() { return !!sink && [...players].every(p => p.sinkId === sink); } };
+              sink = id; for (const p of [...players, ...open()]) await move(p); moved.splice(0).forEach(f => f()); return true; } catch { return false; } },
+            parked() { return !!sink && [...players, ...open()].every(p => p.sinkId === sink); } };
           //BODY
         })();
         """;
@@ -85,7 +98,7 @@ sealed class Streaming : IDisposable
             v.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://")) e.Cancel = true; };
             v.LaunchingExternalUriScheme += (_, e) => e.Cancel = !_site.Links.Any(l => e.Uri.StartsWith(l));
             v.PermissionRequested += (_, e) => { if (e.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Geolocation) e.State = CoreWebView2PermissionState.Deny; };
-            await v.AddScriptToExecuteOnDocumentCreatedAsync(Hook); _webPid = (int)v.BrowserProcessId; v.Navigate(_site.Home + "/"); _web = w; Place(_bounds, _show);
+            await v.AddScriptToExecuteOnDocumentCreatedAsync(Hook); await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, _site.Home, CoreWebView2PermissionState.Deny); _webPid = (int)v.BrowserProcessId; v.Navigate(_site.Home + "/"); _web = w; Place(_bounds, _show);
         }
         catch { _parent.Controls.Remove(w); w.Dispose(); _opening = null; throw; }
     }
@@ -146,13 +159,13 @@ sealed class Streaming : IDisposable
         _asking = true;
         try
         {
-            // Browsers only tell a page the names of outputs while it may use the microphone, so that is allowed for the moment of the question.
-            // Nothing opens the microphone, and the permission is taken back at once.
-            if (name != "") await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, _site.Home, CoreWebView2PermissionState.Allow);
+            // Browsers let a page name an output, and keep a mixer running on it, only while the page may use the microphone. So that is allowed for as long
+            // as the sound goes elsewhere. The hook above keeps every page from opening the microphone.
+            await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, _site.Home, name != "" ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny);
             var r = await v.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression = $"window.__faceplate?.route({JsonSerializer.Serialize(name)}) ?? false", awaitPromise = true, returnByValue = true }));
             return r.Contains("\"value\":true");
         }
-        finally { if (name != "") await v.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, _site.Home, CoreWebView2PermissionState.Deny); _asking = false; }
+        finally { _asking = false; }
     }
     /// <summary>Whether the app has sound open on the parking output.</summary>
     static bool AppIsOn(string device, string[] processes)

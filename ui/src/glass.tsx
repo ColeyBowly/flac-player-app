@@ -54,6 +54,7 @@ function Clock() {
 const fmt = (f: Status['signal'] extends infer S ? NonNullable<S> extends { source: infer F } ? F : never : never) => `${f.isFloat ? 'float' : f.bitDepth + '-bit'} ${kHz(f.sampleRate)}`;
 function Signal() {
   const s = status.value.signal, sp = stream.value;
+  if (sp.active && sp.now?.playing && !sp.park && engine.value.mode === 'Exclusive') return <button class="signal" title="Direct needs VB-Audio Cable to pick up streams. Click to set it up." onClick={() => (side.value = 'settings')}><span>{SERVICES[sp.service]}</span><strong>Not Direct yet. Set it up</strong></button>;
   if (sp.active) return <button class="signal" onClick={() => (tab.value = sp.service)}><span>{SERVICES[sp.service]}</span><strong>{sp.direct && sp.now?.playing && sp.signal ? `${sp.signal.actualMode === 'Exclusive' ? 'Direct' : 'Shared'} from the ${SERVICES[sp.service]} ${sp.now.from === 'app' ? 'app' : 'tab'}` : `${sp.now?.playing ? 'Playing' : 'Paused'} in the ${SERVICES[sp.service]} ${sp.now?.from === 'app' ? 'app' : 'tab'}`}</strong></button>;
   if (!s) return <button class="signal" onClick={() => (side.value = 'settings')}>{engine.value.mode === 'Exclusive' ? 'Direct output ready' : 'Shared output ready'}</button>;
   return <button class={'signal' + (s.bitPerfect ? ' perfect' : '')} onClick={() => (side.value = 'settings')} title={s.bitPerfect ? 'Every sample reaches your audio device unchanged.' : s.changes.join('\n') || undefined}>

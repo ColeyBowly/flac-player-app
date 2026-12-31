@@ -10,6 +10,10 @@ Download [Faceplate-Setup.exe](https://github.com/ColeyBowly/flac-player-app/rel
 
 Faceplate then keeps itself up to date. It downloads new versions in the background, shows an **Update** button, and otherwise installs them when you close it. The switch for this is under Output.
 
+## Something wrong?
+
+**Report a bug**, under Output, collects the version, sound settings and the end of the log, leaving out names, addresses and song files. Copy the report into a message, or open it as an issue here. Nothing is sent by itself.
+
 ## Build and run
 
 Needs [Node](https://nodejs.org) and the .NET 10 SDK.
@@ -32,13 +36,13 @@ Every push to `master` that changes more than text files is built, tested and re
 
 The Spotify tab is Spotify's own web player: sign in there as you would in a browser. If the Spotify desktop app is playing instead, Faceplate shows and controls that. Either way the transport buttons, media keys and visualizers follow whatever started last. 
 
-With Direct on and [VB-Audio Cable](https://vb-audio.com/Cable/) installed, Spotify goes through Direct too, with the same volume, equalizer and visualizers. The tab does this by itself. For the desktop app, set its Output to "CABLE Input" (Settings, Playback) and leave its own Exclusive Mode off, because Faceplate cannot hear it there. The cable only gives Spotify somewhere silent to play: Faceplate takes the sound from Windows before the cable's driver, which resamples badly. It holds a quarter of a second in reserve and matches the two clocks by trimming silence, or single frames when there is none. Without the cable, or in Shared, Spotify plays through Windows as usual.
+With Direct on and [VB-Audio Cable](https://vb-audio.com/Cable/) installed (free; unzip it, run `VBCABLE_Setup_x64` as administrator, restart), Spotify goes through Direct too, with the same volume, equalizer and visualizers. The tab does this by itself. For the desktop app, set its Output to "CABLE Input" (Settings, Playback) and leave its own Exclusive Mode off, because Faceplate cannot hear it there. The cable only gives Spotify somewhere silent to play: Faceplate takes the sound from Windows before the cable's driver, which resamples badly. It holds a quarter of a second in reserve and matches the two clocks by trimming silence, or single frames when there is none. Without the cable, or in Shared, Spotify plays through Windows as usual.
 
 Right-click songs and choose **Add to playlists** to tick any number of playlists at once, including your Spotify ones. Spotify playlists need a one-time setup, which the picker walks you through: create an app in the [Spotify dashboard](https://developer.spotify.com/dashboard) (this needs Premium) with the redirect URI `http://127.0.0.1:43821/callback`, then paste its Client ID. Songs are matched by recording code, title, artist and length, and Faceplate asks when it is not sure. The sign-in is stored encrypted for your Windows account.
 
 ## Apple Music
 
-The Apple Music tab is Apple's own web player: sign in there with your Apple Account. Playback, the display, lyrics, visualizers and Direct work as they do for Spotify, and the Apple Music app is picked up too. Adding songs to Apple playlists is not included, because Apple's playlist access needs a paid developer membership.
+The Apple Music tab is Apple's own web player: sign in there with your Apple Account. Playback, the display, lyrics, visualizers and Direct work as they do for Spotify, with the same cable. The Apple Music app is picked up too, but for Direct its output has to be set to "CABLE Input" in Windows' Volume mixer. Adding songs to Apple playlists is not included, because Apple's playlist access needs a paid developer membership.
 
 ## Lyrics
 

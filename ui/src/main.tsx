@@ -9,6 +9,7 @@ import { Menu } from './menu';
 import { Deck, Glass, nextPreset, nudgeVolume, Seek, stepVisual } from './glass';
 import { Library } from './library';
 import { StreamPane } from './stream';
+import { ReportBug } from './report';
 import { AddToPlaylists } from './add';
 import { closeGame, game, openGame } from './game';
 import { Side } from './panels';
@@ -58,7 +59,7 @@ function App() {
     {!big && <><Seek /><Deck /></>}
     {!big && !mini.value && <div class="lower" style={{ gridTemplateColumns: `minmax(0,1fr) 6px ${prefs.value.sideWidth}px` }}>{tab.value !== 'local' ? <StreamPane key={tab.value} site={tab.value} /> : <Library />}<div class="split" onPointerDown={resize} /><Side /></div>}
     {!full.value && !maximized.value && ['t','b','l','r','tl','tr','bl','br'].map(d => <div key={d} class={'edge ' + d} onPointerDown={() => act('window', { cmd: 'resize', edge: d })} />)}
-    <Menu /><AddToPlaylists />
+    <Menu /><AddToPlaylists /><ReportBug />
     {t && <div key={t.n} class={'toast' + (t.bad ? ' bad' : '')} role={t.bad ? 'alert' : 'status'}>{t.text}</div>}
     {drag && <div class="dropzone">Drop to play</div>}
   </div>;

@@ -228,6 +228,14 @@ sealed partial class MainForm : Form
             case "notesGet": { var first = Str("part"); _ = Task.Run(() => _notes.Get(first, _closing.Token)); return null; }
             case "notesCancel": _notes.Cancel(); return null;
             case "notesRemove": await _notes.Remove(); return null;
+            case "reportDetails":
+            {
+                var s = _passing != null ? _direct!.Status.Signal : _engine.Status.Signal; var log = Path.Combine(Store.Cache, "log.txt");
+                return BugReport.Details([$"Faceplate {Updates.Mine}{(Updates.IsInstalled ? "" : ", not installed")}", $"Windows {Environment.OSVersion.Version}", $"Output {(_cfg.Mode == OutputMode.Exclusive ? "Direct" : "Shared")}, volume {_cfg.VolumeDb:0} dB, buffer {_cfg.BufferMs} ms, {(_cfg.DeviceId is null ? "Windows default device" : "chosen device")}{(s is null ? "" : $", {s.DeviceName}, now {s.ActualMode}{(s.FallbackReason is { } why ? $" ({why})" : "")}")}",
+                    $"VB-Audio Cable {(_park != null ? "ready" : _cfg.Mode == OutputMode.Exclusive ? "not found or in use" : "not looked for")}", $"Playing {(_streamActive ? $"{_stream.Name} ({_stream.Now?.From ?? "nothing"}), {(_passing != null ? "through Direct" : "through Windows")}" : "files")}", $"Game notes {_notes.View.State}"],
+                    File.Exists(log) ? string.Join('\n', File.ReadLines(log).TakeLast(60)) : "", _library.Folders);
+            }
+            case "report": { var said = Str("said"); var details = Str("details"); if (Str("to") == "github") OpenWeb(BugReport.Link(Updates.Project, said, details)); else Clipboard.SetText(BugReport.Whole(said, details)); return true; }
             case "autochartSite": OpenWeb("https://github.com/dvar0/autochart"); return null;
             case "chart": { var t = Find(); var shown = -1; return await _chart.Json(t, Enum.Parse<Chart.Part>(Str("part"), true), Math.Clamp(Int("level"), 0, 3), v => { var now = (int)(v * 50); if (now != shown) { shown = now; Ui(() => Send("splitting", new { id = t.Id, v })); } }, _closing.Token); }
             case "waveform": return await Waveform(Find());
