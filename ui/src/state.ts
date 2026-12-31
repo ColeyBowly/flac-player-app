@@ -24,7 +24,7 @@ export interface VisPrefs { id: string; gain: number; fall: number; bars: number
 /** level 0 to 3. speed stretches how long notes are in view. shift is how late the sound is, and video how late the picture is, in milliseconds. camera runs from 0, low, to 1, high. */
 /** pads: for each controller that was set up by hand, its five frets, strum up and down, and the power button. */
 export type Part = 'everything' | 'guitar' | 'bass' | 'drums' | 'vocals';
-export interface GamePrefs { stage?: boolean; gem?: number; road?: number; part: Part; pads: Record<string, number[]>; level: number; speed: number; shift: number; video: number; lefty: boolean; camera: number; strum: boolean; keys: string[]; best: Record<string, { score: number; stars: number }> }
+export interface GamePrefs { stage?: boolean; crowd?: boolean; cut?: boolean; boss?: number; gem?: number; road?: number; part: Part; pads: Record<string, number[]>; level: number; speed: number; shift: number; video: number; lefty: boolean; camera: number; strum: boolean; keys: string[]; best: Record<string, { score: number; stars: number }> }
 export interface Prefs { game: GamePrefs; themeId: string; custom: Theme[]; vis: VisPrefs; glassHeight: number; sideWidth: number; eqPresets: { name: string; bands: number[]; preamp: number }[]; miniTop: boolean; visByTheme: boolean; themeVis: Record<string, string>; lyricShow: boolean; lyricOnline: boolean; lyricShift: Record<string, number>; autoUpdate: boolean; discord: boolean; desk: { screen: string; title: boolean; words: boolean } }
 export type Side = 'queue' | 'lyrics' | 'eq' | 'visual' | 'theme' | 'settings';
 export type Mix = { kind: 'mix'; mode: 'calm' | 'energy' | 'night' | 'like'; name: string; ids: number[] };

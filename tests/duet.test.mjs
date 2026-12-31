@@ -8,7 +8,7 @@ const track = { id: 8, title: 'A New Day', artist: 'Light & Shade', dur: 42, pat
 const another = { ...track, id: 19, title: 'Lighthouse' };
 const choice = { part: 'bass', level: 1 };
 const chart = {
-  bpm: 120, bar: 0, beats: [0, .5, 1, 1.5], bars: [0], stars: [1, 3], made: true,
+  bpm: 120, bar: 0, beats: [0, .5, 1, 1.5], bars: [0], stars: [1, 3], solos: [2, 9], made: true,
   levels: [null, Array.from({ length: 20 }, (_, i) => [i + 1, i % 2 ? 33 : 8, .2]).flat(), null, null]
 };
 function outline(seed = 3) {
@@ -71,9 +71,11 @@ test('reject malformed data, hidden fields, excessive rates, oversized lists and
     { k: 'outline', round: 1, data: Array(3001).fill(3) },
     { k: 'library', hashes: ['not a hash'] }, { k: 'library', hashes: Array(16001).fill('a'.repeat(16)) },
     { k: 'pick', round: -1, choice }, { k: 'pick', round: 1, choice: { ...choice, part: 'other' } },
-    { k: 'start', round: 1, at: '3', from: 0 }, { k: 'ping', sent: -1 },
-    { k: 'score', round: 1, value: { score: 1, streak: 0, times: 9 } },
-    { k: 'score', round: 1, value: { score: 1.1, streak: 0, times: 1 } },
+    { k: 'start', round: 1, at: '3', from: 0, battle: false }, { k: 'ping', sent: -1 },
+    { k: 'score', round: 1, value: { score: 1, streak: 0, times: 9, health: 5 } },
+    { k: 'score', round: 1, value: { score: 1.1, streak: 0, times: 1, health: 5 } },
+    { k: 'score', round: 1, value: { score: 1, streak: 0, times: 1, health: 1001 } }, { k: 'score', round: 1, value: { score: 1, streak: 0, times: 1 } },
+    { k: 'attack', round: 1, kind: 6 }, { k: 'attack', round: 1, kind: -1 }, { k: 'mode', round: 1, battle: 1 }, { k: 'start', round: 1, at: 3, from: 0 },
     { k: 'ready', round: 1, extra: true }
   ]) assert.equal(wire(m), null);
   const rate = limiter();
@@ -87,7 +89,7 @@ test('reject malformed data, hidden fields, excessive rates, oversized lists and
 test('charts are restricted to one level, legal masks, ordered notes, finite timing and bounded arrays', () => {
   assert.ok(validChart(chart, 1, track.dur));
   assert.ok(wire({ k: 'notes', round: 1, choice, chart }));
-  for (const v of [{ bpm: Infinity }, { bpm: 0 }, { beats: [3, 1] }, { bars: [4] }, { stars: [2] },
+  for (const v of [{ bpm: Infinity }, { bpm: 0 }, { beats: [3, 1] }, { bars: [4] }, { stars: [2] }, { solos: [2] }, { solos: [3, 1] },
     { beats: Array(7501).fill(0) }, { levels: [] }, { private: 1 }, { made: 'yes' }])
     assert.ok(!validChart({ ...chart, ...v }, 1, 42));
   for (const [i, v] of [[0, -1], [1, 0], [1, 32], [1, 16], [1, 65], [1, 2.5], [2, 800], [3, 1], [5, NaN]]) {
@@ -97,11 +99,11 @@ test('charts are restricted to one level, legal masks, ordered notes, finite tim
 });
 
 function pair({ library = [track, another], sound = shifted(outline(), 7), fallback = false } = {}) {
-  const queue = [], calls = [], starts = [], sent = [], pauses = [], peers = [];
+  const queue = [], calls = [], starts = [], sent = [], pauses = [], peers = [], hits = [];
   for (const host of [true, false]) {
     const d = new Duet(host, 'secret', host ? 'Player 1' : 'Player 2', choice, track, host ? [track, another] : library, {
       refresh() {}, lobby() {}, position: () => host ? 5 : 5.14,
-      score: () => ({ score: host ? 100 : 500, times: 1, streak: 1 }),
+      score: () => ({ score: host ? 100 : 500, times: 1, streak: 1, health: 600 }), attack: kind => hits.push({ host, kind }),
       outline: async () => host ? outline() : sound,
       notes: async () => { calls.push(host); return fallback && host && calls.length === 2 ? null : chart; },
       pause: () => pauses.push(host), start: (at, from, resume) => starts.push({ host, at, from, resume })
@@ -115,7 +117,7 @@ function pair({ library = [track, another], sound = shifted(outline(), 7), fallb
       await new Promise(r => setImmediate(r));
     }
   };
-  return { peers, calls, starts, sent, pauses, drain };
+  return { peers, calls, starts, sent, pauses, drain, hits };
 }
 
 test('both players ready and pause together, resume once, compare, rematch and pick the next song', async () => {
@@ -190,7 +192,7 @@ test('version refusal, wrong-role starts, invalid data and drops in every phase 
   peers[1].receive('broken');
   assert.ok(peers.every(d => d.closed));
   const session = pair(); await session.drain();
-  for (const d of session.peers) d.receive(JSON.stringify({ k: 'start', at: performance.now() + 500, from: 0, round: 1 }));
+  for (const d of session.peers) d.receive(JSON.stringify({ k: 'start', at: performance.now() + 500, from: 0, round: 1, battle: false }));
   assert.equal(session.starts.length, 0);
   for (const p of ['waiting', 'setup', 'sync', 'countdown', 'playing', 'paused', 'done']) {
     assert.equal(advance(p, 'disconnect'), 'closed');
@@ -198,4 +200,18 @@ test('version refusal, wrong-role starts, invalid data and drops in every phase 
     d.receive(JSON.stringify({ k: 'ready', round: 1 })); d.resume(); d.heard(); d.markReady(); d.finish();
     assert.ok(d.closed);
   }
+});
+
+test('a battle is agreed on by the host, and attacks reach only the other player', async () => {
+  const { peers, drain, hits, sent } = pair(), [a, b] = peers; await drain();
+  b.fight(true); await drain(); assert.ok(!a.battle && !b.battle);
+  a.fight(true); await drain(); assert.ok(a.battle && b.battle);
+  b.attack(2); await drain(); assert.equal(hits.length, 0);
+  peers.forEach(d => d.markReady()); await drain(); assert.ok(sent.some(raw => /"k":"start".*"battle":true/.test(raw)));
+  peers.forEach(d => d.heard()); a.attack(3); b.attack(0); await drain(); assert.deepEqual(hits, [{ host: false, kind: 3 }, { host: true, kind: 0 }]);
+  a.finish(); await drain(); b.attack(1); await drain(); assert.equal(hits.length, 2);
+});
+test('nobody can attack in a duet', async () => {
+  const { peers, drain, hits } = pair(), [a, b] = peers; await drain(); peers.forEach(d => d.markReady()); await drain(); peers.forEach(d => d.heard());
+  a.attack(3); await drain(); assert.equal(hits.length, 0); assert.ok(!b.battle);
 });

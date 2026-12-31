@@ -1,33 +1,81 @@
 import type { Chart } from './highway';
+import type { Hit, Part } from './crowd';
+import { Band, type Moment } from './band';
+import { venue, type RGB, type Venue } from './venues';
 
-// A separate, small backdrop. The highway can keep drawing even when this
-// skips frames. Lighting cues come from the chart, never the loudness meter.
+/** What the game tells the stage on every frame. */
+export interface Scene { t: number; dt: number; streak: number; solo: boolean; sing: number; mood: number; cheer: number; fail: number; chorus: boolean; playing: boolean; band: { guitar: Part; bass: Part; drums: Part } | null }
+const still: Hit = { ago: Infinity, lanes: 0, held: false, next: Infinity };
+const rgb = (c: RGB, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const PLAIN = { key: [255, 236, 205] as RGB, rim: [120, 190, 255] as RGB, crowd: { body: [[23, 22, 50], [15, 14, 35], [6, 7, 20]] as [RGB, RGB, RGB], rim: [96, 132, 235] as RGB } };
+
+// A separate backdrop: a venue that goes with the theme, the band, and a crowd in front. The highway can keep
+// drawing even when this skips frames. Lighting cues come from the chart, never the loudness meter.
 export class Stage {
   private g;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
-  private since = 1; private energy = 0; private load = 0; private spot = 0;
+  private since = 1; private load = 0; private band = new Band(); private place: Venue | null = null; private name = '';
+  private m = { t: 0, dt: 0, beat: 0, count: 0, energy: 0, solo: 0, sing: 0, mood: .3, fail: 0, calm: false, low: false, hits: { guitar: still, bass: still, drums: still } };
+  private lift = 0; private sway = 0;
   private people = Array.from({ length: 138 }, (_, i) => {
     const row = Math.floor(i / 46), phase = i * 9.83;
-    return { x: (i % 46 + Math.sin(phase) * .39) * 16, y: 267 + row * 56 + Math.cos(phase * 2) * 16, size: 6 + row * 3 + Math.sin(phase), phase, row };
+    return { x: (i % 46 + Math.sin(phase) * .39) * 28.4, y: 486 + row * 88 + Math.cos(phase * 2) * 24, size: 10.7 + row * 5.3 + Math.sin(phase) * 1.8, phase, row, nerve: (i * 37 % 46) / 46 };
   });
   constructor(private canvas: HTMLCanvasElement) {
-    canvas.width = 720; canvas.height = 405;
+    canvas.width = 1280; canvas.height = 720;
     this.g = canvas.getContext('2d', { alpha: false })!;
   }
-  hide() { if (!this.canvas.hidden) { this.canvas.hidden = true; this.since = 1; this.energy = 0; } }
-  draw(t: number, dt: number, chart: Chart, streak: number, solo = false) {
+  hide() { if (!this.canvas.hidden) { this.canvas.hidden = true; this.since = 1; this.m.energy = 0; } }
+  draw(s: Scene, chart: Chart, scene: string) {
+    const { t, dt } = s, m = this.m, g = this.g;
     this.since += dt;
     this.load = Math.min(1, Math.max(0, this.load + (dt > .023 ? .09 : -.009)));
     const calm = this.calm.matches, low = this.load > .45;
     if (this.since < (calm || this.load > .85 ? .25 : low ? .085 : .032)) return;
-    this.canvas.hidden = false;
-    this.energy += (Math.min(1, streak / 35) - this.energy) * Math.min(1, this.since * (streak ? 2 : 5));
-    this.spot += (+solo - this.spot) * Math.min(1, this.since * (solo ? 3 : 1.6));
-    this.since = 0;
-    const g = this.g, e = this.energy;
+    this.canvas.hidden = false; if (this.name !== scene) { this.name = scene; this.place = venue(scene); }
+    const pass = this.since, ease = (now: number, to: number, speed: number) => now + (to - now) * Math.min(1, pass * speed); this.since = 0;
     let b = 0, hi = chart.beats.length;
-    while (b < hi) { const m = (b + hi) >> 1; if (chart.beats[m] <= t) b = m + 1; else hi = m; }
-    const phase = calm ? 0 : t, beat = calm ? 0 : Math.exp(-Math.max(0, t - (chart.beats[b - 1] ?? -2)) * 6);
+    while (b < hi) { const k = (b + hi) >> 1; if (chart.beats[k] <= t) b = k + 1; else hi = k; }
+    m.t = t; m.dt = pass; m.calm = calm; m.low = low; m.count = b; m.beat = calm ? 0 : Math.exp(-Math.max(0, t - (chart.beats[b - 1] ?? -2)) * 6);
+    m.energy = ease(m.energy, Math.min(1, s.streak / 35) * .7 + Math.max(0, s.mood) * .3, 2.5); m.solo = ease(m.solo, +s.solo, s.solo ? 3 : 1.6); m.sing = ease(m.sing, s.sing, 10); m.mood = ease(m.mood, s.mood, 3); m.fail = s.fail;
+    m.hits.guitar = s.band?.guitar.at(t, s.playing) ?? still; m.hits.bass = s.band?.bass.at(t, s.playing) ?? still; m.hits.drums = s.band?.drums.at(t, s.playing) ?? still;
+    this.lift = ease(this.lift, Math.min(1.3, Math.max(0, m.energy * Math.max(0, m.mood + .15) + s.cheer * .8 + (s.chorus ? .5 : 0))), 4); this.sway = ease(this.sway, +s.chorus, 2);
+    const place = this.place, look = place ?? PLAIN; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    // Each drawing cleans up after itself, so one venue cannot spoil the next thing drawn.
+    if (place) { g.save(); place.back(g, m); g.restore(); } else { g.save(); g.scale(16 / 9, 16 / 9); this.concert(m, b, chart); g.restore(); }
+    g.save(); this.band.draw(g, m as Moment, look); g.restore();
+    if (place) { g.save(); place.front(g, m); g.restore(); }
+    this.crowd(m, look, place);
+  }
+  private crowd(m: Stage['m'], look: typeof PLAIN, place: Venue | null) {
+    const g = this.g, { t, calm, low, beat } = m, lift = this.lift, sway = this.sway, rim = rgb(look.crowd.rim, .5), bodies = look.crowd.body.map(c => rgb(c)), beatTurn = m.count * Math.PI / 2 + (1 - beat) * Math.PI / 2;
+    const line = (x: number, y: number, a: number, z: number) => { g.beginPath(); g.moveTo(x, y); g.lineTo(a, z); g.stroke(); };
+    const dot = (x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+    g.lineCap = 'round';
+    for (let i = 0; i < this.people.length; i++) {
+      const { x: home, y, size: s, phase: p, row, nerve } = this.people[i]; if (low && row === 0) continue;
+      // An unhappy crowd stands still, and then the first ones leave.
+      const left = Math.max(0, Math.min(1, (-m.mood - .3) * 2.2 - nerve * 1.4)); if (left >= 1) continue;
+      const bounce = calm ? 0 : lift * (beat * 15 + Math.sin(t * 5 + p) * 8), lean = calm ? 0 : Math.sin(beatTurn / 2) * sway * s * 1.5;
+      const x = home + lean * .5, top = y - bounce + left * 190, body = bodies[row];
+      g.fillStyle = rim; dot(x, top - 1.8, s);
+      g.fillStyle = g.strokeStyle = body;
+      dot(x, top, s); g.lineWidth = s * 3.4; line(x, top + s * 2.3, x, top + 170);
+      if (Math.sin(p) > .75 - lift * 1.1 - sway * .5) {
+        const wave = calm ? 0 : Math.sin(t * 3 + p) * lift * 18 * (1 - sway) + lean * 2.2;
+        for (const sign of [-1, 1]) {
+          const hand = x + sign * s * (1.9 - sway * .5) + wave, high = top - s * (.5 + 2.4 * Math.min(1, lift + sway * .6) + .8 * Math.cos(p * sign + sign));
+          g.lineWidth = s * .6; line(x + sign * s, top + s * 2, hand, high); dot(hand, high, s * .4);
+          if (sign === 1 && row > 0 && Math.cos(p * 3) > .4 - sway * .7) { g.fillStyle = sway > .3 ? '#fff6dc' : '#9cbce1'; g.fillRect(hand - 3.5, high - 11, 7, 12); if (sway > .3 && !low) { g.globalAlpha = .16 * sway; dot(hand, high - 5, s * 1.7); g.globalAlpha = 1; } g.fillStyle = body; }
+        }
+      }
+      if (place?.fan && !(low && row < 2)) { g.save(); place.fan(g, x, top, s, i, m); g.restore(); }
+    }
+  }
+  /** The stage for themes without a place of their own, on a canvas of 720 by 405. */
+  private concert(m: Stage['m'], b: number, chart: Chart) {
+    const g = this.g, { t, calm, low, beat, energy: e } = m;
+    const phase = calm ? 0 : t;
     // Use the chart's power phrases as lighting cues, with a change every
     // eight bars on charts without marked sections.
     const cues = chart.stars?.length ? chart.stars : chart.bars;
@@ -35,7 +83,7 @@ export class Stage {
     if (cues?.length) {
       const now = cues === chart.stars ? t : b - 1;
       let i = 0, j = cues.length;
-      while (i < j) { const m = (i + j) >> 1; if (cues[m] <= now) i = m + 1; else j = m; }
+      while (i < j) { const k = (i + j) >> 1; if (cues[k] <= now) i = k + 1; else j = k; }
       section = cues === chart.stars ? i : Math.floor(Math.max(0, i - 1) / 8);
     }
     const hue = [205, 268, 325, 185][(section + 4) % 4], alt = (hue + 78) % 360;
@@ -77,37 +125,21 @@ export class Stage {
       g.restore();
     }
     g.lineCap = 'round';
-    // A solo: the house lights go down and follow spots cross over the player.
-    const spot = this.spot;
+    // A solo: the house lights go down and every spot finds the guitarist.
+    const spot = m.solo;
     if (spot > .02) {
       g.fillStyle = `rgba(3,3,12,${.5 * spot})`; g.fillRect(0, 0, 720, 405);
       g.globalCompositeOperation = 'lighter';
-      for (const [from, lean, width] of [[70, 1, 74], [650, -1, 74], [215, 1, 52], [505, -1, 52]]) {
-        const sway = calm ? 0 : Math.sin(phase * .8 + from) * 26, end = 360 + lean * (width === 74 ? -70 : 60) + sway, f = g.createLinearGradient(from, 46, end, 330);
+      for (const [from, lean, width] of [[70, 1, 58], [650, -1, 58], [215, 1, 44], [505, -1, 44]]) {
+        const sway = calm ? 0 : Math.sin(phase * .8 + from) * 26, end = 177 + lean * -14 + sway * .5, f = g.createLinearGradient(from, 46, end, 330);
         f.addColorStop(0, `rgba(255,246,214,${(.62 + beat * .16) * spot})`); f.addColorStop(.55, `rgba(255,214,140,${.2 * spot})`); f.addColorStop(1, 'rgba(255,190,90,0)');
         g.fillStyle = f; g.beginPath(); g.moveTo(from - 4, 46); g.lineTo(from + 4, 46); g.lineTo(end + width, 330); g.lineTo(end - width, 330); g.fill();
         const lamp = g.createRadialGradient(from, 46, 1, from, 46, 46); lamp.addColorStop(0, `rgba(255,252,238,${spot})`); lamp.addColorStop(.25, `rgba(255,220,150,${.5 * spot})`); lamp.addColorStop(1, 'rgba(255,190,90,0)');
         g.fillStyle = lamp; g.fillRect(from - 46, 0, 92, 92);
       }
       // Sparks fall from the rig.
-      if (!low && !calm) for (let i = 0; i < 40; i++) { const x = (i * 137) % 720, fall = (t * (60 + i % 7 * 14) + i * 53) % 270; g.fillStyle = `rgba(255,${190 + i % 5 * 12},110,${(1 - fall / 270) * .75 * spot})`; g.fillRect(x + Math.sin(t * 2 + i) * 5, 48 + fall, 1.6, 5); }
+      if (!low && !calm) for (let i = 0; i < 40; i++) { const x = (i * 137) % 720, fall = (t * (60 + i % 7 * 14) + i * 53) % 270; g.fillStyle = `rgba(255,${190 + i % 5 * 12},110,${(1 - fall / 270) * .75 * spot})`; g.fillRect(x + Math.sin(phase * 2 + i) * 5, 48 + fall, 1.6, 5); }
       g.globalCompositeOperation = 'source-over';
-    }
-    for (const { x, y, size: s, phase: p, row } of this.people) {
-      if (low && row === 0) continue;
-      const bounce = calm ? 0 : e * (beat * 8 + Math.sin(phase * 5 + p) * 5);
-      const top = y - bounce, body = ['#171632', '#0f0e23', '#060714'][row];
-      g.fillStyle = tint(x < 360 ? alt : hue, 55, .52); dot(x, top - 1, s);
-      g.fillStyle = g.strokeStyle = body;
-      dot(x, top, s); g.lineWidth = s * 3.4; line(x, top + s * 2.3, x, top + 95);
-      if (Math.sin(p) > .7 - e * .9) {
-        const sway = calm ? 0 : Math.sin(phase * 3 + p) * e * 11;
-        for (const sign of [-1, 1]) {
-          const hand = x + sign * s * 1.9 + sway, high = top - s * (.5 + 2.4 * e + .8 * Math.cos(p * sign + sign));
-          g.lineWidth = s * .6; line(x + sign * s, top + s * 2, hand, high); dot(hand, high, s * .4);
-          if (sign === 1 && row > 0 && Math.cos(p * 3) > .4) { g.fillStyle = '#9cbce1'; g.fillRect(hand - 2, high - 6, 4, 7); g.fillStyle = body; }
-        }
-      }
     }
   }
 }

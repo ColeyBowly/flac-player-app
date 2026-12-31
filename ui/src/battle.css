@@ -1,0 +1,13 @@
+.versus{position:absolute;inset:0;pointer-events:none;color:var(--glow);text-shadow:0 1px 6px #000c}.versus p{margin:0}
+.fighter{position:absolute;top:18px;left:3vw;width:min(33vw,470px)}.fighter.them{left:auto;right:3vw;text-align:right}
+.fighter p{display:flex;justify-content:space-between;align-items:baseline;gap:14px;font-variant-numeric:tabular-nums}.fighter.them p{flex-direction:row-reverse}.fighter strong{font-size:clamp(16px,2.6vh,26px);font-weight:720}
+.health{height:clamp(12px,2vh,20px);margin:5px 0 7px;padding:3px;border-radius:99px;background:color-mix(in oklab,var(--glass) 88%,transparent);box-shadow:0 0 0 1px color-mix(in oklab,var(--glow) 40%,transparent)}
+.health i{display:block;height:100%;border-radius:99px;background:linear-gradient(#8df5a1,#28b04c);transform-origin:0 50%;transition:transform .15s linear}.them .health i{transform-origin:100% 50%}.low .health i{background:linear-gradient(#ff9d86,#e0362a)}
+.fighter ol{display:flex;gap:6px;margin:0;padding:0;list-style:none;min-height:26px}.them ol{justify-content:flex-end}.fighter li{min-width:26px;padding:3px 10px;border-radius:99px;background:color-mix(in oklab,var(--glass) 80%,transparent);font-size:13px;font-weight:640;white-space:nowrap}.fighter li.on{background:#46beff;color:#04121c;text-shadow:none}.fighter li.on~li.on{opacity:.55}.fighter li.hurt{background:#ff5b48;color:#1c0300;text-shadow:none}
+.fire{position:absolute;left:3vw;top:calc(18px + 14vh);font-weight:700;font-size:clamp(14px,2.2vh,20px);color:#8fd8ff}
+.struck{position:absolute;left:3vw;bottom:calc(38vh + 112px);display:grid;gap:8px;max-width:24vw}.struck p{color:var(--glow)}.struck strong{display:block;font-size:clamp(20px,3.6vh,38px);font-weight:760;line-height:1.05;color:#ff7565}.struck.yours{left:auto;right:3vw;text-align:right;bottom:auto;top:calc(18px + 14vh)}.struck.yours strong{color:#8fd8ff}
+.bosses{display:grid;gap:6px}.bosses button{display:grid;gap:2px;padding:12px 14px;text-align:left;border-radius:min(var(--radius),9px);background:color-mix(in oklab,var(--ink) 8%,transparent)}.bosses button:hover{background:color-mix(in oklab,var(--ink) 14%,transparent)}.bosses button[aria-checked=true]{background:var(--ink);color:var(--body)}.bosses strong{font-size:16px;font-weight:680}
+.battleSetup summary{cursor:pointer}.battleSetup details dl{display:grid;grid-template-columns:1fr;gap:6px;margin-top:10px}.battleSetup details dl div{display:grid;grid-template-columns:130px 1fr}.battleSetup details dd{font-size:inherit;font-weight:inherit}
+.verdict{font-size:28px;font-weight:720;color:var(--ink)!important}
+.extras{align-items:center;display:flex;gap:18px;flex-wrap:wrap}
+@media(max-height:560px){.fire{display:none}.fighter ol{min-height:0}}

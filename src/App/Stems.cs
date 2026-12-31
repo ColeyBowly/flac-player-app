@@ -16,7 +16,10 @@ sealed class Stems(string models)
     static readonly double[] Window = [.. Enumerable.Range(0, Size).Select(i => .5 - .5 * Math.Cos(2 * Math.PI * i / Size))];
 
     /// <summary>Stereo in, both channels in turn at 44.1 kHz. Four mono songs out, in the order of <see cref="Names"/>.</summary>
-    public float[][] Split(float[] pcm, Action<double> progress, CancellationToken stop)
+    public float[][] Split(float[] pcm, Action<double> progress, CancellationToken stop) => Work(pcm, -1, progress, stop);
+    /// <summary>The left and right of one of the four, and all the singing in mono.</summary>
+    public (float[] Left, float[] Right, float[] Vocals) Take(float[] pcm, int which, Action<double> progress, CancellationToken stop) { var o = Work(pcm, which, progress, stop); return (o[0], o[1], o[2]); }
+    float[][] Work(float[] pcm, int which, Action<double> progress, CancellationToken stop)
     {
         // A few threads, not all of them: something else may be running.
         var threads = Math.Clamp(Environment.ProcessorCount / 3, 1, 6); using var o = new SessionOptions { IntraOpNumThreads = threads, InterOpNumThreads = 1, EnableCpuMemArena = false }; o.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
@@ -46,7 +49,7 @@ sealed class Stems(string models)
                         if (k < Bins) { double tl = 1e-10, tr = 1e-10; for (var s = 0; s < 4; s++) { double a = est[s][f * Bins + k], b = est[s][(Block + f) * Bins + k]; tl += l[s] = a * a; tr += r[s] = b * b; } for (var s = 0; s < 4; s++) { ml[s] += l[s] = (l[s] + 2.5e-11) / tl; mr[s] += r[s] = (r[s] + 2.5e-11) / tr; } }
                         else if (k == Bins) for (var s = 0; s < 4; s++) { l[s] = ml[s] / (Bins - 1); r[s] = mr[s] / (Bins - 1); }
                         var p = z[f][k]; var q = Complex.Conjugate(z[f][Size - k]); Complex left = (p + q) / 2, right = (p - q) / new Complex(0, 2);
-                        Complex a0 = left * l[0] + right * r[0], a1 = left * l[1] + right * r[1], a2 = left * l[2] + right * r[2], a3 = left * l[3] + right * r[3]; var i = Complex.ImaginaryOne;
+                        Complex a0 = left * l[0] + right * r[0], a1 = left * l[1] + right * r[1], a2 = left * l[2] + right * r[2], a3 = left * l[3] + right * r[3]; var i = Complex.ImaginaryOne; if (which >= 0) { a2 = a0; a0 = left * l[which] * 2; a1 = right * r[which] * 2; a3 = 0; }
                         // Swapping the halves turns a forward transform into the way back.
                         Complex u = a0 + i * a1, v = Complex.Conjugate(a0) + i * Complex.Conjugate(a1), g = a2 + i * a3, h = Complex.Conjugate(a2) + i * Complex.Conjugate(a3);
                         one[k] = new(u.Imaginary, u.Real); one[Size - k] = new(v.Imaginary, v.Real); two[k] = new(g.Imaginary, g.Real); two[Size - k] = new(h.Imaginary, h.Real);

@@ -66,9 +66,13 @@ The guitar, bass and drum notes come from networks that learned from charts peop
 
 Guitar solos on Hard and Expert are drawn a second time on their own. Faceplate then steadies their rhythm and moves the frets with the melody, which it hears with [Basic Pitch](https://github.com/spotify/basic-pitch) by Spotify. In the game a solo gets its own lights, a running score and a bonus.
 
+The stage goes with your theme: a reef in Aquarium, a rooftop in Neon city, a library in Wizard's desk. The band plays the notes of the song's chart, and the guitarist steps forward for solos. The crowd cheers long streaks, sings along to choruses that have timed lyrics and turns on you when you keep missing. **Mute my part when I miss** takes your instrument out of the song until your next hit. It needs a few seconds for each minute of music, so it can join in after the song has started. **Stage**, **Crowd** and the mute can each be turned off in setup or while paused.
+
+**Boss battle** sets you against the computer, or against a friend if the host ticks **Battle**. Finish a run of glowing notes to earn an attack and press power (Space) to use it: broken string, double notes, overload, lefty flip, lights out or speed up. Missing drains your crowd meter, and whoever runs out first loses. Battles do not count towards Career.
+
 Without that download, and always for vocals, Faceplate uses simpler notes of its own. It takes the song apart, finds the struck notes, the beat and the tune, and gives bars that sound alike the same notes.
 
-**Practice** lets you drag a loop over the note overview and slow it to 50% without changing pitch. Press Esc to edit the loop. Practice and watch runs never count. **Career** keeps your best run for each song, instrument and difficulty. Stars unlock note and highway styles. Turn **Stage** off in setup or while paused to hide the crowd and lights.
+**Practice** lets you drag a loop over the note overview and slow it to 50% without changing pitch. Press Esc to edit the loop. Practice and watch runs never count. **Career** keeps your best run for each song, instrument and difficulty. Stars unlock note and highway styles.
 
 - Keys are A S J K L and can be changed.
 - Stars fill the power bar. From half full, Space doubles the score until it runs out.
@@ -97,6 +101,7 @@ Six more sets come from `art/night_skins.py`. The cassette winds from one reel t
 - Its networks, Fretformer 3, are under the Fretformer 3 Model License 1.0: **non-commercial use only**, with "Built with Autochart" shown.
 - The beat finder is md_beat_this by Francesco Foscarin, Filip Korzeniowski and Richard Vogl (Moises AI), under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), converted to ONNX.
 - [Basic Pitch](https://github.com/spotify/basic-pitch) is Copyright 2022 Spotify AB, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Faceplate ships its network unchanged.
+- The crowd's sounds are recordings from Freesound, all [CC0](https://creativecommons.org/publicdomain/zero/1.0/): [160493](https://freesound.org/s/160493/) by Bansemer, [730908](https://freesound.org/s/730908/) by SoundBiterSFX, [130568](https://freesound.org/s/130568/) by benfree, [324369](https://freesound.org/s/324369/) by Zihris and [557189](https://freesound.org/s/557189/) by Julien_Matthey.
 - They run on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and [Node.js](https://nodejs.org) (MIT).
 
 So Faceplate with these notes must stay free: no selling it, and no ads in it.
