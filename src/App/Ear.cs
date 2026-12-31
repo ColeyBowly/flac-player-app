@@ -79,7 +79,7 @@ sealed class Ear
     /// <summary>The pitches in what differs between left and right, for the whole song. With a wide guitar this tells a change of note much better than loudness does.</summary>
     public Solos.Heard? Sides { get; set; }
     /// <summary>For every note: what was heard at the sides, how likely it is another than the one before, and if so, that it is higher. Null if there is nothing at the sides.</summary>
-    (double[][] Heard, double[] Moves, double[] Rises)? Beside(double[] at)
+    internal (double[][] Heard, double[] Moves, double[] Rises)? Beside(double[] at)
     {
         if (Sides is not { Starts: { Length: > 200 } x } sides || at.Length < 2) return null;
         const double fps = 22050 / 256.0; const int keys = 88, bands = 60; var n = at.Length; var heard = new double[n][]; var gap = at.Select((t, i) => i == 0 ? 9 : t - at[i - 1]).ToArray();
@@ -178,9 +178,16 @@ sealed class Ear
             var starts = keep.Select(k => at[k]).ToArray();
             // A tune is easier to follow note by note, so the easier levels take their frets from all of it.
             var full = level < 2 && Sides != null ? Pick(quick, 0) : keep; var tune = Lanes([.. full.Select(k => at[k])], Chart.Lanes[level]); var lanes = keep.Select(k => tune[full.IndexOf(full.MinBy(q => Math.Abs(q - k)))]).ToArray();
+            // Where nothing moves for long it is one chord that rings or is strummed. Nobody wants forty of the same, so that becomes a few long notes.
+            var rings = new bool[keep.Count]; for (int k = 0, e; k < keep.Count; k = e)
+            {
+                for (e = k + 1; e < keep.Count && lanes[e] == lanes[k] && starts[e] - starts[e - 1] < .6; e++) ; if (e - k < 8) continue; var last = starts[k]; rings[k] = true;
+                for (var j = k + 1; j < e; j++) if (starts[j] - last > 1.4 && ticks[keep[j]] % (2 * res) == 0) { last = starts[j]; rings[j] = true; } else keep[j] = -1;
+            }
+            var left = Enumerable.Range(0, keep.Count).Where(k => keep[k] >= 0).ToArray(); (keep, starts, lanes, rings) = ([.. left.Select(k => keep[k])], [.. left.Select(k => starts[k])], [.. left.Select(k => lanes[k])], [.. left.Select(k => rings[k])]);
             for (var k = 0; k < keep.Count; k++)
             {
-                var next = k + 1 < keep.Count ? starts[k + 1] : b; var held = 0; if (next - starts[k] > .45) { int f = Frame(starts[k] + .06), last = Frame(next - .1), e = f; while (e < last && _level[e] > _level[f] - 12) e++; var until = e / _fps; if (until - starts[k] > .35) while (ticks[keep[k]] + held + step / 2 is var t && sec(t) < until) held += step / 2; }
+                var next = k + 1 < keep.Count ? starts[k + 1] : b; var held = 0; if (next - starts[k] > .45) { int f = Frame(starts[k] + .06), last = Frame(next - .1), e = f; while (e < last && (rings[k] || _level[e] > _level[f] - 12)) e++; var until = e / _fps; if (until - starts[k] > .35) while (ticks[keep[k]] + held + step / 2 is var t && sec(t) < until) held += step / 2; }
                 made[ticks[keep[k]]] = new(1 << lanes[k], 0, held); added++;
             }
         }

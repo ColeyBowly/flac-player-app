@@ -87,6 +87,13 @@ public class EarTests
     }
 
     [Fact]
+    public void AChordThatNeverChangesBecomesAFewLongNotes()
+    {
+        var song = Enumerable.Range(0, 160).Select(i => (i * .25, i < 40 ? 20 : 20 + i / 2 % 4 * 5)); var made = Chart(20, 80); new Ear(Guitar(song, 40), Quiet(40), Fps).Fill(made, Res, Sec, 3);
+        var added = made.Where(n => n.Key < 20 * Res).ToArray(); Assert.InRange(added.Length, 4, 8); Assert.All(added, n => Assert.True(n.Value.Held >= Res, $"{n}"));
+    }
+
+    [Fact]
     public void ReadsTheTablesOfTheNoteMaker()
     {
         var song = Enumerable.Range(0, 160).Select(i => (i * .25, 20 + i / 2 % 4 * 5)); var sounds = new[] { Quiet(40), Quiet(40), Quiet(40), Guitar(song, 40), Quiet(40), Quiet(40) }; var n = sounds[0][0].Length;
