@@ -23,6 +23,9 @@ public sealed class PlayerEngine : IPlayerEngine
     TrackSource? track, next, announced;
     Metadata? heard;
     Feed? feeding, queued;
+    Preparation? preparing;
+    Blend? audibleMix;
+    bool replan;
     ISink? sink;
     Thread? rendering;
     volatile Exception? renderFailure;
@@ -184,6 +187,7 @@ public sealed class PlayerEngine : IPlayerEngine
         switch (c.Op)
         {
             case Op.Play:
+                audibleMix = null;
                 track = c.Track;
                 next = announced = null;
                 position = double.IsFinite(c.Time) ? Math.Max(0, c.Time) : 0;
@@ -192,6 +196,15 @@ public sealed class PlayerEngine : IPlayerEngine
                 fadeIn = position > 0;
                 break;
             case Op.Next:
+                if (next != c.Track && (audibleMix is { } mix && (track == mix.From || c.Track?.Id == track?.Id) ||
+                    !reopen && feeding is { } owner && queued?.Intro != null && track == owner.Info.Track &&
+                    Volatile.Read(ref owner.Next) == owner))
+                {
+                    // A new successor before halfway, or repeat one after it.
+                    // Continue the audible song alone at its current clock.
+                    audibleMix = null;
+                    reopen = fadeIn = true;
+                }
                 next = track != null ? c.Track : null;
                 break;
             case Op.Pause:
@@ -202,6 +215,7 @@ public sealed class PlayerEngine : IPlayerEngine
                 paused = false;
                 break;
             case Op.Stop:
+                audibleMix = null;
                 track = next = announced = null;
                 paused = false;
                 reopen = true;
@@ -209,6 +223,7 @@ public sealed class PlayerEngine : IPlayerEngine
             case Op.Seek:
                 if (track != null && double.IsFinite(c.Time))
                 {
+                    audibleMix = null;
                     position = Math.Max(0, c.Time);
                     if (snapshot.TrackId == track.Id && snapshot.DurationSec > 0) position = Math.Min(position, snapshot.DurationSec);
                     reopen = fadeIn = true;
@@ -216,6 +231,15 @@ public sealed class PlayerEngine : IPlayerEngine
                 break;
             case Op.Configure:
                 var s = c.Settings!;
+                if (s.SongChange != settings.SongChange || s.BlendSeconds != settings.BlendSeconds)
+                {
+                    replan = true;
+                    if (s.SongChange == SongChange.Off && (audibleMix != null || feeding?.Blending != null))
+                    {
+                        audibleMix = null;
+                        reopen = fadeIn = true;
+                    }
+                }
                 if (s.DeviceId != settings.DeviceId || s.Mode != settings.Mode || s.BufferMs != settings.BufferMs)
                 {
                     if (track != null && !reopen) position = snapshot.PositionSec;
@@ -233,19 +257,26 @@ public sealed class PlayerEngine : IPlayerEngine
 
     void Start()
     {
-        var decoder = Decoder.Open(track!);
+        var mix = audibleMix;
+        var source = mix?.From ?? track!;
+        var decoder = Decoder.Open(source);
         try
         {
             var input = decoder.Format;
             sink = open(input, settings);
             var converter = input.SampleRate == sink.Format.Rate ? null : new Sinc(input.SampleRate, sink.Format.Rate);
-            feeding = new Feed(track!, decoder, position, settings, sink, converter?.Half ?? 0);
-            position = (double)feeding.First / input.SampleRate;
+            double start = position;
+            if (mix != null && track == mix.To)
+                start = (mix.Start + (position * input.SampleRate - mix.Head) * mix.Length / (mix.Resume - mix.Head)) / input.SampleRate;
+            feeding = new Feed(source, decoder, start, settings, sink, converter?.Half ?? 0);
+            if (mix == null) position = (double)feeding.First / input.SampleRate;
+            else feeding.Next = queued = Successor(feeding, mix.To, mix);
             renderer = new Renderer(feeding, sink, converter, fadeIn);
             heard = null;
             fadeIn = false;
+            var visible = mix != null && track == mix.To ? queued! : feeding;
             Publish(new(paused ? PlayState.Paused : PlayState.Playing, track!.Id, position,
-                decoder.Duration, feeding.Plan!.Path, totalUnderruns, totalClips), true);
+                visible.Info.Duration, mix == null ? feeding.Plan.Path : visible.Plan.Blending, totalUnderruns, totalClips), true);
         }
         catch
         {
@@ -272,24 +303,77 @@ public sealed class PlayerEngine : IPlayerEngine
         if (feeding?.Live is { } live) live.Playing = true;
     }
 
+    sealed class Preparation
+    {
+        internal readonly CancellationTokenSource Cancel = new();
+        internal volatile Blend? Ready;
+        internal Preparation(TrackSource from, TrackSource to, EngineSettings cfg)
+        {
+            new Thread(() =>
+            {
+                try { Ready = Blend.Prepare(from, to, cfg, Cancel.Token); }
+                catch (Exception) { /* Analysis is optional. Keep the gapless preload. */ }
+            }) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "Faceplate song changes" }.Start();
+        }
+    }
+
+    Feed Successor(Feed owner, TrackSource requested, Blend? intro)
+    {
+        var decoder = Decoder.Open(requested);
+        try
+        {
+            var result = new Feed(requested, decoder, (double)(intro?.Resume ?? 0) / decoder.Format.SampleRate,
+                settings, sink!, owner.Keep, owner.Info.Format) { Intro = intro };
+            result.Fill();
+            return result;
+        }
+        catch { decoder.Dispose(); throw; }
+    }
+
     void Preload()
     {
-        if (queued?.Info.Track == next) return;
         var owner = feeding!;
+        if (Volatile.Read(ref owner.Next) == owner)
+        {
+            // A claim can race a queue edit between Handle and Preload.
+            if (queued?.Intro != null && track == owner.Info.Track && queued.Info.Track != next)
+            {
+                audibleMix = null;
+                reopen = fadeIn = true;
+            }
+            return;
+        }
+        if (audibleMix != null && ReferenceEquals(queued?.Intro, audibleMix)) return;
+        if (queued?.Info.Track == next && !replan)
+        {
+            if (preparing?.Ready is not { } intro) return;
+            preparing = null;
+            // Never jump partway into an overlap if analysis finished late.
+            long guard = Math.Max(owner.Info.Format.SampleRate / 10,
+                (long)sink!.BufferFrames * owner.Info.Format.SampleRate / sink.Format.Rate) + owner.Keep;
+            if (owner.First + Volatile.Read(ref owner.Consumed) + guard >= intro.Start) return;
+            Feed ready;
+            try { ready = Successor(owner, intro.To, intro); }
+            catch (Exception) { return; }
+            if (!ready.Compatible || owner.First + Volatile.Read(ref owner.Consumed) + guard >= intro.Start ||
+                Interlocked.CompareExchange(ref owner.Next, ready, queued) != queued) { ready.Dispose(); return; }
+            queued!.Dispose();
+            queued = ready;
+            return;
+        }
+        replan = false;
+        preparing?.Cancel.Cancel();
+        preparing = null;
         var requested = next;
         Feed? replacement = null;
         if (requested != null)
         {
-            Decoder? decoder = null;
             try
             {
-                decoder = Decoder.Open(requested);
-                replacement = new(requested, decoder, 0, settings, sink!, owner.Keep, owner.Info.Format);
-                replacement.Fill();
+                replacement = Successor(owner, requested, null);
             }
             catch (Exception e)
             {
-                decoder?.Dispose();
                 replacement = null;
                 next = null;
                 Notify(() => TrackFailed?.Invoke(requested, e.Message));
@@ -300,10 +384,13 @@ public sealed class PlayerEngine : IPlayerEngine
         if (Interlocked.CompareExchange(ref owner.Next, replacement, queued) != queued)
         {
             replacement?.Dispose();
+            if (queued?.Intro != null && track == owner.Info.Track) reopen = fadeIn = true;
             return;
         }
         queued?.Dispose();
         queued = replacement;
+        if (queued is { Compatible: true } && Blend.Allowed(owner.Info.Track, queued.Info.Track, settings))
+            preparing = new(owner.Info.Track, queued.Info.Track, settings);
     }
 
     bool Pump()
@@ -312,10 +399,13 @@ public sealed class PlayerEngine : IPlayerEngine
         var current = r.Current;
         if (current != feeding)
         {
+            preparing?.Cancel.Cancel();
+            preparing = null;
             feeding!.Dispose();
             feeding = current;
             queued = null;
-            if (next == current.Info.Track) next = null;
+            if (next == current.Info.Track && (current.Intro == null || track != next)) next = null;
+            current.Intro = null;
         }
         bool filled = current.Fill();
         long ahead = current.Written - Volatile.Read(ref current.Consumed);
@@ -368,12 +458,15 @@ public sealed class PlayerEngine : IPlayerEngine
         var stamp = r.At(r.Audible);
         if (stamp.Info == null || stamp.Plan == null) return;
         var info = stamp.Info;
+        audibleMix = stamp.Mix;
+        if (track != info.Track && next == info.Track && stamp.Mix != null) next = null;
         track = info.Track;
         position = stamp.Seconds;
         bool started = announced?.Id != track.Id || (heard != null && !ReferenceEquals(heard, info));
         heard = info;
         var signal = stamp.Plan.Path;
-        if (stamp.Transition && signal.BitPerfect)
+        if (stamp.Mix != null) signal = stamp.Plan.Blending;
+        else if (stamp.Transition && signal.BitPerfect)
             signal = signal with { BitPerfect = false, Dithered = true, Changes = new[] { "Gain or EQ transition" } };
         Publish(new(paused ? PlayState.Paused : PlayState.Playing, track.Id, position, info.Duration,
             signal, totalUnderruns + Volatile.Read(ref r.Underruns), totalClips + r.Clipped));
@@ -400,6 +493,9 @@ public sealed class PlayerEngine : IPlayerEngine
 
     void Close(bool fade)
     {
+        preparing?.Cancel.Cancel();
+        preparing = null;
+        replan = false;
         var r = renderer;
         if (r != null)
         {

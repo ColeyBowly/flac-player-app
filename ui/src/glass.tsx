@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { live } from './bridge';
-import { act, artUrl, current, playing, SERVICES, stream, engine, fmtTime, full, kHz, mini, pal, prefs, say, setPrefs, setVis, side, status, theme, setEngine, type Status } from './state';
+import { act, artUrl, current, desk, playing, resting, SERVICES, stream, engine, fmtTime, full, kHz, mini, pal, prefs, say, setPrefs, setVis, side, status, theme, setEngine, type Status } from './state';
 import { Icon } from './icons';
 import { openMenu } from './menu';
 import { Audio } from './vis/audio';
@@ -15,7 +15,7 @@ export let nextPreset = () => {};
 export function stepVisual(by: number) { const i = visuals.findIndex(v => v.id === prefs.value.vis.id); const v = visuals[(i + by + visuals.length) % visuals.length]; setVis({ id: v.id }); say(v.name); }
 
 /** The visualizer. A canvas can only ever hold one kind of context, so each visual gets a fresh one. */
-function Stage() {
+export function Stage() {
   const host = useRef<HTMLDivElement>(null), id = prefs.value.vis.id;
   useEffect(() => {
     const def = visuals.find(v => v.id === id) ?? visuals[0], box = host.current!, c = document.createElement('canvas');
@@ -26,13 +26,14 @@ function Stage() {
     Promise.resolve().then(() => def.make(c)).then(v => { if (dead) v.destroy?.(); else { vis = v; nextPreset = () => v.next?.(); } }).catch(e => !dead && say(e.message, true));
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const o = prefs.value.vis; if (o.fps && t - last < 1000 / o.fps - 1.5) return;
+      const o = prefs.value.vis, fps = o.fps || (desk ? 60 : 0); if (resting.value || fps && t - last < 1000 / fps - 1.5) return;
       const dt = Math.min(0.1, (t - last) / 1000); last = t;
       if (!vis || document.hidden) return;
       // Settle and then stop drawing while nothing is playing.
       if (live.playing || lastPal !== pal.value || lastOpts !== o) quiet = 0; else if ((quiet += dt) > 4) return;
       lastPal = pal.value; lastOpts = o;
       audio.update(dt, o.gain);
+      if (game.peek() && box.nextElementSibling?.classList.contains('on')) return; // Opaque game backdrop.
       try { vis.frame(audio, dt, pal.value, o); } catch (e) { vis = null; say(`${def.name} stopped: ${(e as Error).message}`, true); }
     };
     raf = requestAnimationFrame(loop);

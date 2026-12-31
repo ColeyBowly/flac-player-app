@@ -16,6 +16,9 @@ const SLUR = 32, LENIENT = .065;
 export const OPEN = 64;
 /** Keeps score. Times are seconds into the song. */
 export class Round {
+  progress = 0;
+  get fullCombo() { return this.best === this.notes.length && this.hit > 0; }
+  get snapshot() { return { score: Math.round(this.score), streak: this.streak, accuracy: this.accuracy, stars: this.stars, progress: this.progress }; }
   notes: Note[]; score = 0; streak = 0; best = 0; hit = 0; missed = 0; early: number[] = []; full: number; private first = 0;
   held: boolean[] = [false, false, false, false, false]; word = ''; wordAt = -9; onHit = (_lane: number, _sharp: boolean) => {}; onDrop = () => {}; onPower = (_on: boolean) => {};
   /** Power fills by finishing runs of glowing notes, and doubles the score while it burns down. */
@@ -32,7 +35,7 @@ export class Round {
   get base() { return Math.min(4, 1 + Math.floor(this.streak / 10)); }
   get times() { return this.base * (this.burning ? 2 : 1); }
   get accuracy() { const n = this.hit + this.missed; return n ? this.hit / n : 1; }
-  get stars() { const r = this.full ? this.score / this.full : 0; return r > .9 ? 5 : r > .74 ? 4 : r > .55 ? 3 : r > .32 ? 2 : r > .1 ? 1 : 0; }
+  get stars() { const r = this.full ? this.score / this.full : 0; return r > .9 ? 5 : r > .74 ? 4 : r > .55 ? 3 : r > .32 ? 2 : 1; }
   glows(n: Note) { return n.phrase >= 0 && !this.phrases[n.phrase].lost; }
   private drop() { if (this.streak >= 10) this.onDrop(); this.streak = 0; }
   private say(w: string, t: number) { this.word = w; this.wordAt = t; }
@@ -88,6 +91,20 @@ export class Round {
       if (i === this.first && t > n.at + n.held + .6) this.first++;
     }
   }
+  // Retain early hits, held frets and the streak when recycling a practice
+  // block. At this point the last note in the old block is past its window.
+  repeat(block: number) {
+    const half = this.notes.length / 2;
+    for (let i = 0; i < half; i++) {
+      const a = this.notes[i], b = this.notes[i + half];
+      a.gone = b.gone; a.got = b.got; a.last = b.last - block; a.end = Math.max(0, b.end - block);
+      b.gone = false; b.got = b.last = b.end = 0;
+    }
+    this.first = 0; this.was -= block; this.struck -= block; this.changed -= block; this.slurred -= block;
+    this.strumAt -= block; this.wordAt -= block; this.early.length = 0;
+    for (const p of this.phrases) { p.left = 0; p.lost = false; }
+    for (const n of this.notes) if (n.phrase >= 0) { const p = this.phrases[n.phrase]; if (n.got !== n.lanes) p.left++; if (n.gone) p.lost = true; }
+  }
   /** Notes worth drawing at this moment. */
   *near(t: number, ahead: number) { for (let i = this.first; i < this.notes.length && this.notes[i].at < t + ahead; i++) yield this.notes[i]; }
 }
@@ -120,7 +137,36 @@ const fire = (c: RGB, cold = false) => sprite(FW * FRAMES, FH, g => { const f = 
   for (let k = 0; k < FRAMES; k++) for (let j = 0; j < FH; j++) for (let i = 0; i < FW; i++) { const v = f[(k * FH + j) * FW + i]; if (v <= 0) continue; const q = v < .3 ? mix(low, mid, v / .3) : v < .62 ? mix(mid, high, (v - .3) / .32) : mix(high, [255, 255, 255], (v - .62) / .38), o = (j * FW * FRAMES + k * FW + i) * 4; im.data[o] = q[0]; im.data[o + 1] = q[1]; im.data[o + 2] = q[2]; im.data[o + 3] = Math.min(1, v * 3.6) * 255; }
   g.putImageData(im, 0, 0); });
 
+const surfaces: RGB[] = [[0, 0, 0], [13, 38, 51], [54, 19, 44], [25, 43, 70], [32, 17, 55]];
+function surface(style: number, dark: RGB, light: RGB) {
+  if (!style) return wood(dark, light);
+  return sprite(512, 1024, g => {
+    g.fillStyle = css(surfaces[style]); g.fillRect(0, 0, 512, 1024);
+    g.strokeStyle = css(light, .15); g.lineWidth = 2;
+    for (let y = -256; y <= 1280; y += 128) for (let x = 0; x < 512; x += 128) {
+      g.beginPath();
+      if (style === 1) { g.moveTo(x + 28, y); g.lineTo(x + 28, y + 52); g.lineTo(x + 88, y + 92); g.lineTo(x + 88, y + 128); g.stroke(); g.beginPath(); g.arc(x + 28, y, 6, 0, Math.PI * 2); }
+      if (style === 2) { g.moveTo(x, y); g.lineTo(x + 128, y + 128); g.moveTo(x + 128, y); g.lineTo(x, y + 128); }
+      if (style === 3) { g.moveTo(x, y); g.lineTo(x + 128, y + 128); g.lineTo(x + 64, y); g.fillStyle = css(light, .055); g.fill(); }
+      if (style === 4) g.ellipse(x, y, 100, 32, -.4, 0, Math.PI * 2);
+      g.stroke();
+    }
+  });
+}
+
 export class Neck {
+  gem = 0; road = 0;
+  private accent(l: number, x: number, y: number, z: number) {
+    const g = this.g;
+    g.save(); g.translate(x, y - .16 * z * this.squash); g.scale(z, z * this.squash);
+    g.beginPath();
+    if (this.gem === 1) g.ellipse(0, 0, 1.11, .86, 0, 0, Math.PI * 2);
+    if (this.gem === 2) g.roundRect(-1.04, -.76, 2.08, 1.52, .18);
+    if (this.gem === 3) { g.moveTo(0, -.99); g.lineTo(1.2, 0); g.lineTo(0, .99); g.lineTo(-1.2, 0); g.closePath(); }
+    if (this.gem === 4) { g.moveTo(-.66, -.76); g.lineTo(1.2, -.76); g.lineTo(.66, .76); g.lineTo(-1.2, .76); g.closePath(); }
+    g.fillStyle = this.gem === 1 ? '#0b0d15' : css(COLORS[l]); g.fill(); g.lineWidth = .09;
+    g.strokeStyle = css(mix(COLORS[l], [255, 255, 255], .46)); g.stroke(); g.restore();
+  }
   private g; private face: HTMLCanvasElement | null = null; private faceOf = ''; private flip = false; private glows = COLORS.map(glow); private halo = glow(POWER); private fires = COLORS.map(c => fire(c)); private blue = fire(POWER, true); private flames: { lane: number; age: number; size: number; flip: number }[] = []; private burst = 0;
   private sparks: Spark[] = []; private flash = [0, 0, 0, 0, 0]; private shake = 0; private wave = 0; private W = 0; private H = 0; private pop = 0;
   constructor(private c: HTMLCanvasElement) { this.g = c.getContext('2d')!; }
@@ -156,8 +202,8 @@ export class Neck {
   draw(t: number, dt: number, r: Round, chart: Chart, ahead: number, p: Palette, beat: number, keys: string[] | null, flip = false, height = .3) {
     const c = this.c, g = this.g, ratio = Math.min(2, devicePixelRatio || 1), W = Math.max(2, Math.round(c.clientWidth * ratio)), H = Math.max(2, Math.round(c.clientHeight * ratio)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } this.W = W; this.H = H; this.flip = flip; this.aim(height); const round = this.squash;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.imageSmoothingQuality = 'medium'; this.shake *= Math.exp(-dt * 9); if (this.shake > .02) g.translate(Math.sin(t * 90) * this.shake * H * .006, 0);
-    const n = r.lanes, hot = r.base === 4 || r.burning, dark = p.light ? mix(p.glow, [18, 18, 18], .55) : mix(mix(p.glass, p.glow, .1), [0, 0, 0], .4), glowing: RGB = p.light ? [225, 232, 215] : p.glow, edge: RGB = r.burning ? POWER : hot ? (p.light ? [255, 150, 90] as RGB : p.hot) : glowing, near = -.19, u = H / 900, key = dark.join() + glowing.join();
-    if (!this.face || this.faceOf !== key) { this.face = wood(dark, glowing); this.faceOf = key; }
+    const n = r.lanes, hot = r.base === 4 || r.burning, dark = p.light ? mix(p.glow, [18, 18, 18], .55) : mix(mix(p.glass, p.glow, .1), [0, 0, 0], .4), glowing: RGB = p.light ? [225, 232, 215] : p.glow, edge: RGB = r.burning ? POWER : hot ? (p.light ? [255, 150, 90] as RGB : p.hot) : glowing, near = -.19, u = H / 900, key = this.road + ':' + dark.join() + glowing.join();
+    if (!this.face || this.faceOf !== key) { this.face = surface(this.road, dark, glowing); this.faceOf = key; }
     // The neck goes by in thin slices, each the width it has at that distance.
     const top = Math.max(0, Math.floor(this.y(1))), slice = Math.max(2, Math.round(H / 300)); g.globalAlpha = .97;
     for (let y = top; y < H; y += slice) { const [d, k] = this.at(y), [d2] = this.at(y + slice), w = this.half * (n / 5) ** .6 * k, v = ((t / ahead + d) * .8 % 1 + 1) % 1 * 1024, h = Math.max(1, (d - d2) * .8 * 1024); g.drawImage(this.face, 0, Math.min(1023 - h, Math.max(0, 1024 - v)), 512, h, W / 2 - w, y, w * 2, slice + .6); }
@@ -183,7 +229,8 @@ export class Neck {
       if (q.lanes === OPEN) this.open(d, z, n, q.gone ? [96, 100, 106] : star ? POWER : OPENED, q.slur);
       for (let l = 0; l < n; l++) if ((q.lanes & ~q.got) >> l & 1) { const x = this.x(l + .5, d, n), a = g.globalAlpha; g.fillStyle = 'rgba(0,0,0,.5)'; g.beginPath(); g.ellipse(x, y + z * .1, z * (star ? .82 : 1.05), z * (star ? .6 : .78) * round, 0, 0, 6.2832); g.fill();
         if (!q.gone && star) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = a * (.55 + .45 * beat); g.drawImage(this.halo, x - z * 1.9, y - z * 1.5 * round, z * 3.8, z * 2.9 * round); g.globalAlpha = a; g.globalCompositeOperation = 'source-over'; }
-        if (q.gone) this.piece(KIND.dull, 0, x, y, z); else this.piece(star ? (q.slur ? KIND.starSlur : KIND.star) : q.slur ? KIND.slur : KIND.gem, l, x, y, z); } g.globalAlpha = 1; }
+        if (this.gem && !q.gone && !star) { this.accent(l, x, y, z); this.piece(q.slur ? KIND.slur : KIND.gem, l, x, y, z * .8); }
+        else if (q.gone) this.piece(KIND.dull, 0, x, y, z); else this.piece(star ? (q.slur ? KIND.starSlur : KIND.star) : q.slur ? KIND.slur : KIND.gem, l, x, y, z); } g.globalAlpha = 1; }
     // Light on top.
     g.globalCompositeOperation = 'lighter';
     if ((this.wave *= Math.exp(-dt * 8)) > .02) { this.strip(0, n, -.06, .16, n); const f = g.createLinearGradient(0, this.y(.16), 0, this.y(0)); f.addColorStop(0, css(OPENED, 0)); f.addColorStop(1, css(OPENED, this.wave * .8)); g.fillStyle = f; g.fill(); }

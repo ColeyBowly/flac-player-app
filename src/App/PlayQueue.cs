@@ -6,10 +6,11 @@ public enum Repeat { Off, All, One }
 sealed class SessionFile { public List<int> Ids { get; set; } = []; public int Current { get; set; } = -1; public double Position { get; set; } public Repeat Repeat { get; set; } public bool Shuffle { get; set; } }
 
 /// <summary>What plays, and what plays next. UI thread only.</summary>
-sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
+sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find, Func<IEnumerable<Track>>? library = null)
 {
     sealed record Entry(int Q, int Id, double Order);
     readonly List<Entry> _items = [];
+    bool _practice;
     int _nextQ = 1, _failures; int? _current; double _resumeAt; string? _preloaded;
     public bool Shuffle { get; private set; }
     public Repeat Repeat { get; private set; }
@@ -20,9 +21,10 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     public object View => new { items = _items.Select(e => new { q = e.Q, id = e.Id }), current = _current, shuffle = Shuffle, repeat = Repeat.ToString().ToLowerInvariant() };
     public Track? Current => Index is var i and >= 0 ? find(_items[i].Id) : null;
     int Index => _current is { } q ? _items.FindIndex(e => e.Q == q) : -1;
+    public Track? Playing(string? key) => int.TryParse(key, out var q) && q == _current ? Current : null;
     public bool Uses(int id) => _items.Any(e => e.Id == id);
 
-    public SessionFile Snapshot() => new() { Ids = [.. _items.Select(e => e.Id)], Current = Index, Position = engine.Status.State == PlayState.Stopped ? _resumeAt : engine.Status.PositionSec, Repeat = Repeat, Shuffle = Shuffle };
+    public SessionFile Snapshot() => new() { Ids = [.. _items.Select(e => e.Id)], Current = Index, Position = engine.Status.State == PlayState.Stopped || engine.Status.TrackId == "practice" ? _resumeAt : engine.Status.PositionSec, Repeat = Repeat, Shuffle = Shuffle };
     public void Restore(SessionFile s)
     {
         Add(s.Ids.Where(i => find(i) != null), _items.Count);
@@ -66,12 +68,34 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     public void Start(int q, double at = 0)
     {
         if (_items.FirstOrDefault(e => e.Q == q) is not { } e || find(e.Id) is not { } t) return;
-        _current = q; _resumeAt = 0; _preloaded = null;
+        _practice = false; _current = q; _resumeAt = 0; _preloaded = null;
         Starting?.Invoke(); engine.Play(Source(e, t), at); Touch();
     }
     /// <summary>Plays something that is not a song in the queue, and leaves the queue as it is.</summary>
-    public void PlayAside(string path) { Starting?.Invoke(); _preloaded = null; engine.Play(new("aside", path)); }
+    public void PlayAside(string path) { _practice = false; Starting?.Invoke(); _preloaded = null; engine.Play(new("aside", path)); }
+    public void Practice(Track t, PracticeLoop loop)
+    {
+        Starting?.Invoke();
+        _practice = true; _preloaded = null;
+        engine.Play(new("practice", t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak) { Practice = loop });
+    }
+    public void EndPractice() { if (_practice) Stop(); }
     static TrackSource Source(Entry e, Track t) => new(e.Q.ToString(), t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak);
+
+    bool AlbumContinues(Track next)
+    {
+        if (Current is not { No: > 0 } current || string.IsNullOrWhiteSpace(current.Album)) return false;
+        static string Artist(Track t) => string.IsNullOrWhiteSpace(t.AlbumArtist) ? t.Artist : t.AlbumArtist;
+        bool SameAlbum(Track t) => string.Equals(current.Album, t.Album, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(Artist(current), Artist(t), StringComparison.OrdinalIgnoreCase);
+        if (!SameAlbum(next)) return false;
+        int disc = Math.Max(1, current.Disc);
+        if (Math.Max(1, next.Disc) == disc) return next.No == current.No + 1;
+        if (next.Disc != disc + 1 || next.No != 1) return false;
+        // A playlist might omit the last track. Check the whole library.
+        return !(library?.Invoke() ?? _items.Select(e => find(e.Id)).OfType<Track>())
+            .Any(t => t.No > current.No && Math.Max(1, t.Disc) == disc && SameAlbum(t));
+    }
 
     int? Following(bool manual)
     {
@@ -86,7 +110,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     {
         var q = Following(false); var e = q is { } x ? _items.First(i => i.Q == x) : null; var t = e is null ? null : find(e.Id);
         var id = t is null ? null : e!.Q.ToString();
-        if (id != _preloaded || id is null) { _preloaded = id; engine.SetNext(t is null ? null : Source(e!, t)); }
+        if (id != _preloaded || id is null) { _preloaded = id; engine.SetNext(t is null ? null : Source(e!, t) with { Gapless = AlbumContinues(t) }); }
         Changed?.Invoke();
     }
 
@@ -99,7 +123,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
             default: if (_items.Count > 0) Start(_current ?? _items[0].Q, _resumeAt); break;
         }
     }
-    public void Stop() { _resumeAt = 0; engine.Stop(); _preloaded = null; Changed?.Invoke(); }
+    public void Stop() { _practice = false; _resumeAt = 0; engine.Stop(); _preloaded = null; Changed?.Invoke(); }
     public void Next() { if (Following(true) is { } q) Start(q); }
     public void Prev()
     {

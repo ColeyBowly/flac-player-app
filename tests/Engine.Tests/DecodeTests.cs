@@ -38,6 +38,19 @@ internal sealed class Fixtures : IDisposable
 public class DecodeTests(ITestOutputHelper log)
 {
     [Fact]
+    public void AnalysisReadsBoundedMonoAndCanBeInterrupted()
+    {
+        using var files = new Fixtures();
+        var path = files.Generate("excerpt", "sine=frequency=440:sample_rate=44100:duration=61", "-ac 2");
+        var audio = new AudioFiles();
+        var samples = audio.Excerpts(path, 12000, () => { });
+        Assert.Equal(48 * 12000, samples.Length);
+        Assert.InRange(samples.Max(), .08f, .10f);
+        int checks = 0;
+        Assert.Throws<OperationCanceledException>(() => audio.Excerpts(path, 12000, () => { if (++checks == 5) throw new OperationCanceledException(); }));
+    }
+
+    [Fact]
     public void LevelsAndSeeks()
     {
         using var files = new Fixtures();

@@ -32,6 +32,8 @@ Every push to `master` that changes more than text files is built, tested and re
 - First launch starts in **Shared** at -20 dB, because direct output ignores the Windows volume slider. Turn your amp or headphones down before choosing Full.
 - While Direct is playing, other apps are silent on that device. The **Direct** button beside the volume switches it on and off.
 
+Under **Output → Song changes**, choose **Blend** for a 2–12 second crossfade or **On the beat** to line up similar tempos without changing pitch. If the beat is unclear, songs blend normally. The default is **Off**. Albums in order, repeat one, manual skips, streams, the game and changes of file format keep their usual playback. The blend itself isn’t bit-perfect. Everything outside it stays bit-perfect when Direct would otherwise be bit-perfect.
+
 ## Spotify
 
 The Spotify tab is Spotify's own web player: sign in there as you would in a browser. If the Spotify desktop app is playing instead, Faceplate shows and controls that. Either way the transport buttons, media keys and visualizers follow whatever started last. 
@@ -43,6 +45,12 @@ Right-click songs and choose **Add to playlists** to tick any number of playlist
 ## Apple Music
 
 The Apple Music tab is Apple's own web player: sign in there with your Apple Account. Playback, the display, lyrics, visualizers and Direct work as they do for Spotify, with the same cable. The Apple Music app is picked up too, but for Direct its output has to be set to "CABLE Input" in Windows' Volume mixer. Adding songs to Apple playlists is not included, because Apple's playlist access needs a paid developer membership.
+
+## History and smart mixes
+
+**History** in the library shows your year or all time and saves a picture in the current theme. It counts a play after half the song or four minutes, whichever comes first. Listening time includes shorter listens. Recording starts on, stays on this computer and can be turned off or cleared in History.
+
+Right-click a song, album or artist for **More like this**, or open **Playlists** for Calm, Energetic and Late night. Faceplate compares the sound of files in your music folders locally. Analysis pauses during games. You can pause it yourself under Playlists and save any mix as a regular playlist.
 
 ## Lyrics
 
@@ -56,12 +64,18 @@ The guitar, bass and drum notes come from networks that learned from charts peop
 
 Without that download, and always for vocals, Faceplate uses simpler notes of its own. It takes the song apart, finds the struck notes, the beat and the tune, and gives bars that sound alike the same notes.
 
+**Practice** lets you drag a loop over the note overview and slow it to 50% without changing pitch. Press Esc to edit the loop. Practice and watch runs never count. **Career** keeps your best run for each song, instrument and difficulty. Stars unlock note and highway styles. Turn **Stage** off in setup or while paused to hide the crowd and lights.
+
 - Keys are A S J K L and can be changed.
 - Stars fill the power bar. From half full, Space doubles the score until it runs out.
 - **Strum** plays like a guitar: hold the frets and strum with the up or down arrow. Notes with a plain white top and no black ring can be hammered on or pulled off without a strum.
 - **Lefty flip** mirrors the neck. **Camera** sets how far you look down on it, and is on the pause screen too, where you can see it change.
 - **Calibrate** measures how late your sound and your screen are: tap along to clicks, then to notes, and check or adjust the two numbers before saving.
 - Guitar controllers are recognised by themselves when Windows sees them as one. Tilt or Back sets off the power, and the whammy bar fills it on held stars. **Set up controller** teaches Faceplate any other kind.
+
+## On the desktop
+
+Under **Visuals → On the desktop**, pick a screen and the visualizer plays behind its icons, with the song and lyrics if you want them. It rests while a window or a game covers that screen, and your wallpaper is back when Faceplate closes.
 
 ## Sculpted themes
 

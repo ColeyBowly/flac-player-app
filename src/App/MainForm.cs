@@ -7,7 +7,7 @@ using Windows.Media;
 
 namespace Faceplate.App;
 
-sealed class SettingsFile { public EngineSettings? Engine { get; set; } public JsonElement? Prefs { get; set; } public int[]? Bounds { get; set; } public bool Maximized { get; set; } public int[]? MiniAt { get; set; } }
+sealed class SettingsFile { public bool RecordHistory { get; set; } = true; public bool PauseMixes { get; set; } public EngineSettings? Engine { get; set; } public JsonElement? Prefs { get; set; } public int[]? Bounds { get; set; } public bool Maximized { get; set; } public int[]? MiniAt { get; set; } }
 sealed class SavedPlaylist { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public List<string> Paths { get; set; } = []; }
 sealed class PlaylistFile { public List<SavedPlaylist> Playlists { get; set; } = []; }
 
@@ -23,16 +23,24 @@ sealed partial class MainForm : Form
     readonly SemaphoreSlim _waveGate = new(2); CancellationTokenSource _closing = new();
     EngineSettings _cfg; VisualFeed? _feed; MediaKeys? _keys; string[] _args; bool _loaded, _mini, _full, _scanning, _scanAgain; Rectangle _normal; bool _wasMax; string _lastStatus = "";
     int _saveIn;
-    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env;
+    readonly Listening _history = new(Path.Combine(Store.Data, "listening.jsonl"));
+    readonly MixLibrary _mixes;
+    StreamNow? _lastListen;
+    bool _gaming;
+    readonly Career _career = new();
+    readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env; Desk? _desk;
 
     public MainForm(string[] args)
     {
         _args = args;
+        _history.WriteFailed += () => Toast("Could not save listening history. Check the available disk space.", true);
+        _mixes = new(Path.Combine(Store.Cache, "mixes-v1.jsonl"), _closing.Token);
+        _mixes.Pause(_settings.PauseMixes, false);
         // The first run starts quiet: direct output bypasses the Windows volume, so full scale could be very loud.
         // Direct is something to choose, because it silences every other program on the device.
         _cfg = _settings.Engine ?? new EngineSettings { VolumeDb = -20, Mode = OutputMode.Shared };
         _streams = [new(this, StreamSite.Spotify), new(this, StreamSite.Apple)]; _stream = _streams[0]; foreach (var s in _streams) s.Changed += () => StreamChanged(s); var models = Path.Combine(AppContext.BaseDirectory, "models"); _chart = new(_files, new(models), _notes); _voice = new(models, _files);
-        _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id]);
+        _engine = new PlayerEngine(ForEngine(_cfg)); _queue = new(_engine, id => _library[id], () => _library.Tracks);
         var session = Store.Load<SessionFile>("session.json");
         _library.PruneLoose(t => session.Ids.Contains(t.Id) || _lists.Playlists.Any(p => p.Paths.Contains(t.Path, StringComparer.OrdinalIgnoreCase)));
         _queue.Restore(session);
@@ -44,7 +52,7 @@ sealed partial class MainForm : Form
         _normal = _settings.Bounds is [var x, var y, var bw, var bh] && Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new(x + 40, y, Math.Max(1, bw - 80), 30))) ? new(x, y, bw, bh) : new(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
         Bounds = _normal; if (_settings.Maximized) WindowState = FormWindowState.Maximized;
 
-        _engine.TrackStarted += s => Ui(() => { _queue.OnStarted(s); PushStatus(); });
+        _engine.TrackStarted += s => Ui(() => { _queue.OnStarted(s); _keys?.Show(_queue.Current, _engine.Status.State); PushStatus(); });
         _engine.QueueEnded += () => Ui(() => { _queue.OnEnded(); PushStatus(); });
         _engine.TrackFailed += (s, m) => Ui(() => { Toast(m, true); _queue.OnFailed(s); PushStatus(); });
         _engine.StatusChanged += () => Ui(PushStatus);
@@ -56,8 +64,10 @@ sealed partial class MainForm : Form
         Load += async (_, _) => { try { await StartWeb(); } catch (Exception e) { Store.Log(e); MessageBox.Show(this, "Faceplate could not start its display. Install the Microsoft Edge WebView2 Runtime and try again.\n\n" + e.Message, "Faceplate"); Close(); } };
     }
 
+    bool _inGame;
     /// <summary>The preamp belongs to the equalizer, so switching that off must leave the signal untouched.</summary>
     EngineSettings ForEngine(EngineSettings s) => s with { ReleaseOnPause = s.ReleaseOnPause || _park != null, // Spotify and files take turns with the device
+        SongChange = _inGame ? SongChange.Off : s.SongChange,
         VolumeDb = s.VolumeDb <= -100 ? double.NegativeInfinity : s.VolumeDb, PreampDb = s.EqEnabled ? s.PreampDb : 0 };
     void Ui(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }
 
@@ -69,8 +79,7 @@ sealed partial class MainForm : Form
         s.AreDefaultContextMenusEnabled = s.AreBrowserAcceleratorKeysEnabled = s.IsZoomControlEnabled = s.IsStatusBarEnabled = s.IsPinchZoomEnabled = s.IsSwipeNavigationEnabled = s.IsGeneralAutofillEnabled = false;
         s.AreDevToolsEnabled = false; s.IsNonClientRegionSupportEnabled = true;
         v.SetVirtualHostNameToFolderMapping("faceplate.example", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
-        v.AddWebResourceRequestedFilter("https://media.faceplate/*", CoreWebView2WebResourceContext.All);
-        v.WebResourceRequested += (_, e) => Serve(env, e);
+        ServeMedia(v);
         v.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://faceplate.example/")) e.Cancel = true; };
         v.NewWindowRequested += (_, e) => e.Handled = true;
         v.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
@@ -82,6 +91,7 @@ sealed partial class MainForm : Form
         _tick.Start(); _updates.Changed += () => Ui(() => Send("update", _updates.View)); _notes.Changed += () => Ui(() => Send("notes", _notes.View)); _lookAgain.Tick += (_, _) => LookForUpdate(false); _lookAgain.Start();
     }
 
+    void ServeMedia(CoreWebView2 v) { v.AddWebResourceRequestedFilter("https://media.faceplate/*", CoreWebView2WebResourceContext.All); v.WebResourceRequested += (_, e) => Serve(_env!, e); }
     void Serve(CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var p = new Uri(e.Request.Uri).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
@@ -102,9 +112,13 @@ sealed partial class MainForm : Form
     }
 
     // ---- Messages to the page ----
-    void Send(string type, object? value) { if (_loaded) _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { t = type, v = value }, Store.Json)); }
+    void Send(string type, object? value) { if (_desk != null && type is "library" or "queue" or "status" or "stream") _desk?.Send(type, value); if (_loaded) _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { t = type, v = value }, Store.Json)); }
     void Toast(string text, bool bad = false) => Send("toast", new { text, bad });
-    void PushLibrary() => Send("library", new { tracks = _library.Tracks, folders = _library.Folders });
+    void PushLibrary()
+    {
+        _mixes.Update(_library.Tracks);
+        Send("library", new { tracks = _library.Tracks, folders = _library.Folders });
+    }
     void PushLists() => Send("playlists", _lists.Playlists.Select(p => new { id = p.Id, name = p.Name, tracks = p.Paths.Select(x => _library.ByPath(x)?.Id).Where(i => i != null) }));
     void PushDevices() => Send("devices", _engine.GetDevices());
     void PushWindow() => Send("window", new { mini = _mini, full = _full, maximized = WindowState == FormWindowState.Maximized });
@@ -113,9 +127,28 @@ sealed partial class MainForm : Form
         if (!_loaded) return;
         var s = _engine.Status; var on = s.State == PlayState.Playing;
         if (on && !_localWas && _streamActive) { _streamActive = false; if (_stream.Now is { Playing: true }) _ = _stream.Press("pause"); PushStream(); }
+        if (_settings.RecordHistory) Listen(s);
         _localWas = on; var json = JsonSerializer.Serialize(s with { PositionSec = Math.Floor(s.PositionSec) }, Store.Json);
         if (json == _lastStatus) return; _lastStatus = json;
         Send("status", s); _keys?.Show(_queue.Current, s.State);
+    }
+
+    void Listen(EngineStatus s)
+    {
+        if (_streamActive && _stream.Now is { } n)
+        {
+            // Use fresh service readings, not the extrapolated display clock during buffering.
+            if (ReferenceEquals(n, _lastListen)) return;
+            _lastListen = n;
+            const string prefix = "https://media.faceplate/spotify/";
+            var art = n.Art.StartsWith(prefix, StringComparison.Ordinal) ? "s:" + n.Art[prefix.Length..] : null;
+            _history.Observe(new(n.Title, n.Artist, n.Album, _stream.Key, art), $"{_stream.Key}|{n.Artist}|{n.Title}", n.Playing, n.Position, n.Duration, DateTime.Now, Environment.TickCount64);
+            return;
+        }
+        _lastListen = null;
+        if (s.State != PlayState.Stopped && _queue.Playing(s.TrackId) is { } t)
+            _history.Observe(new(t.Title, t.Artist, t.Album, "local", t.Art, t.AlbumArtist), s.TrackId, s.State == PlayState.Playing, s.PositionSec, s.DurationSec > 0 ? s.DurationSec : t.Dur, DateTime.Now, Environment.TickCount64);
+        else _history.Observe(null, null, false, 0, 0, DateTime.Now, Environment.TickCount64);
     }
 
     // ---- Spotify and Apple Music ----
@@ -141,6 +174,20 @@ sealed partial class MainForm : Form
         if (_streamActive) { _ = _stream.Press(what == "stop" ? "pause" : what, at); return; }
         switch (what) { case "toggle": _queue.Toggle(); break; case "stop": _queue.Stop(); break; case "next": _queue.Next(); break; case "prev": _queue.Prev(); break; case "seek": _queue.Seek(at); break; }
     }
+
+    // ---- The visualizer on the desktop ----
+    void PushScreens() => Send("screens", Screen.AllScreens.Select((s, i) => new { id = s.DeviceName, name = $"Screen {i + 1}{(s.Primary ? ", main" : "")} ({s.Bounds.Width} x {s.Bounds.Height})" }));
+    /// <summary>Opens, moves or closes the desktop's window to match the settings.</summary>
+    void SetDesk()
+    {
+        var want = _settings.Prefs is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("desk", out var d) && d.TryGetProperty("screen", out var v) ? v.GetString() ?? "" : ""; if ((_desk?.Where ?? "") == want || _env is null) return;
+        if (_desk is { } old) { _desk = null; old.Close(); old.Dispose(); } if (want == "") { SeeFeed(); return; }
+        var desk = _desk = new Desk(want, async (m, a) => m switch { "init" => new { prefs = _settings.Prefs, engine = _cfg }, "lyrics" => await Dispatch(m, a), _ => null }, ServeMedia, v => { _feed!.Post(v); _lastStatus = ""; PushLibrary(); Send("queue", _queue.View); PushStatus(); PushStream(); });
+        desk.Rested += SeeFeed; desk.Lost += () => Ui(async () => { if (_desk != desk) return; _desk = null; desk.Dispose(); await Task.Delay(3000); if (_loaded) SetDesk(); });
+        _ = OpenDesk(desk); SeeFeed();
+    }
+    async Task OpenDesk(Desk desk) { try { await desk.Open(_env!); } catch (Exception e) when (e is InvalidOperationException or COMException or ObjectDisposedException) { Store.Log($"Desktop: {e.Message}"); if (_desk == desk) Toast("The visualizer could not be put on the desktop.", true); } }
+    void SeeFeed() { if (_feed != null) _feed.Visible = WindowState != FormWindowState.Minimized || _desk is { Resting: false }; }
 
     bool AutoUpdate => !(_settings.Prefs is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("autoUpdate", out var v) && v.ValueKind == JsonValueKind.False);
     void LookForUpdate(bool asked) { if (asked || AutoUpdate) _ = Task.Run(() => _updates.Check(true, _closing.Token)); }
@@ -168,20 +215,22 @@ sealed partial class MainForm : Form
         switch (m)
         {
             case "init":
+                _gaming = false; _mixes.Pause(_settings.PauseMixes, false);
                 _loaded = true; _lastStatus = ""; _feed!.Post(_web.CoreWebView2);
                 PushLibrary(); PushLists(); PushDevices(); PushWindow(); Send("queue", _queue.View); PushStatus(); PushStream(); Watch(); _ = ScanAsync();
-                Send("notes", _notes.View); Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
+                Send("notes", _notes.View); PushScreens(); SetDesk(); Send("update", _updates.View); if (_updates.View.State == "idle") LookForUpdate(false);
                 if (_args.Length > 0) { var files = _args; _args = []; _ = OpenFiles(files); }
                 return new { prefs = _settings.Prefs, engine = _cfg };
             case "updateCheck": LookForUpdate(true); return null;
             case "updateNow": if (!Updates.IsInstalled) { OpenWeb($"https://github.com/{Updates.Project}/releases/latest"); return null; } if (_updates.View.State == "ready") { _reopen = true; Close(); } else LookForUpdate(true); return null;
-            case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; return null;
+            case "savePrefs": _settings.Prefs = a.GetProperty("prefs"); _saveIn = 4; SetDesk(); _desk?.Send("prefs", _settings.Prefs); return null;
+            case "inGame": _inGame = Bool("on"); _engine.Configure(ForEngine(_cfg)); return null;
             case "configure":
             {
                 var old = _cfg; _cfg = a.GetProperty("settings").Deserialize<EngineSettings>(Store.Json)!; _engine.Configure(ForEngine(_cfg)); _direct?.Configure(ForEngine(_cfg)); _saveIn = 4;
                 if (old.Mode != _cfg.Mode || old.DeviceId != _cfg.DeviceId) { if (_cfg.Mode != OutputMode.Exclusive) StopPassing(); RetryPassing(); } return null;
             }
-            case "playTracks": _queue.PlayTracks(Ids("ids"), Int("start"), Bool("shuffle") ? true : null); return null;
+            case "playTracks": _queue.PlayTracks(Ids("ids"), Int("start"), Bool("shuffle") ? true : Bool("ordered") ? false : null); return null;
             case "enqueue": _queue.Enqueue(Ids("ids"), Bool("next"), a.TryGetProperty("at", out var at) ? at.GetInt32() : null); return null;
             case "playQ": _queue.Start(Int("q")); return null;
             case "removeQ": _queue.Remove(Ids("qs").ToHashSet()); return null;
@@ -223,6 +272,17 @@ sealed partial class MainForm : Form
                 _ = Task.Run(() => { try { _voice.Find(t, start, (from, v) => Ui(() => { if (!stop.IsCancellationRequested) Send("voice", new { id = t.Id, from, v = Convert.ToBase64String(v) }); }), stop.Token); } catch (OperationCanceledException) { } catch (Exception e) { Store.Log($"Voice: {e.Message}"); } });
                 return "";
             }
+            case "career": return _career.Rows(id => _library[id]).ToArray();
+            case "gameResult": return _career.Record(Find(), a.GetProperty("result").Deserialize<GameResult>(Store.Json)!);
+            case "practice":
+            {
+                var t = Find();
+                var loop = a.GetProperty("loop").Deserialize<PracticeLoop>(Store.Json)!;
+                if (_streamActive || t.Dur > Chart.Longest || loop.End > t.Dur + .001) throw new UserError("Choose a section of a local song.");
+                _queue.Practice(t, loop);
+                return null;
+            }
+            case "endPractice": _queue.EndPractice(); return null;
             case "ticks": _queue.PlayAside(await Task.Run(Chart.Ticks)); return null;
             case "guitar": return Controllers.Guitar();
             case "notesGet": { var first = Str("part"); _ = Task.Run(() => _notes.Get(first, _closing.Token)); return null; }
@@ -242,6 +302,20 @@ sealed partial class MainForm : Form
             case "verify": { var t = Find(); return await Task.Run(() => _files.Verify(t.Path, _closing.Token)); }
             case "reveal": System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Find().Path}\""); return null;
             case "addToPlaylists": return AddToPlaylists(Ids("ids"), a.GetProperty("to").Deserialize<string[]>() ?? [], a.GetProperty("create").GetString());
+            case "history": return new { recording = _settings.RecordHistory, review = await _history.Read(Int("year")) };
+            case "recordHistory":
+                _settings.RecordHistory = Bool("on"); _history.End(); SaveAll(); return true;
+            case "clearHistory": _history.Clear(); return true;
+            case "saveReview":
+                if (SaveAs("Faceplate " + Str("period") + ".png", "PNG image|*.png") is { } output)
+                {
+                    await File.WriteAllBytesAsync(output, Convert.FromBase64String(Str("png"))); Toast("Picture saved");
+                }
+                return null;
+            case "mixProgress": return _mixes.Progress;
+            case "mixGame": _gaming = Bool("on"); _mixes.Pause(_settings.PauseMixes, _gaming); return null;
+            case "pauseMixes": _settings.PauseMixes = Bool("on"); _mixes.Pause(_settings.PauseMixes, _gaming); SaveAll(); return _mixes.Progress;
+            case "makeMix": return await _mixes.Make(Str("kind"), Ids("ids").ToHashSet());
             case "savePlaylist": return SavePlaylist(a.GetProperty("playlist"));
             case "deletePlaylist": _lists.Playlists.RemoveAll(p => p.Id == Str("id")); SaveLists(); return null;
             case "importPlaylist": await ImportPlaylist(); return null;
@@ -366,7 +440,7 @@ sealed partial class MainForm : Form
     {
         if (_mini) _settings.MiniAt = [Left, Top];
         if (_passing != null && _stream.Now?.From == "app") Task.Run(() => _stream.Press("pause")).Wait(500); // it would play on with nobody passing its sound along
-        SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
+        _history.End(); SaveAll(); _tick.Stop(); _closing.Cancel(); _loaded = false; _watchers.ForEach(w => w.Dispose()); Hide(); _desk?.Close(); _desk?.Dispose(); _feed?.Dispose(); foreach (var x in _streams) x.Dispose(); _voice.Dispose(); _direct?.Dispose(); _engine.Dispose(); base.OnFormClosing(e);
         if (_reopen || AutoUpdate && e.CloseReason == CloseReason.UserClosing) _updates.Install(_reopen);
     }
 
@@ -409,7 +483,7 @@ sealed partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Corners(true); var m = new Margins { Bottom = 1 }; DwmExtendFrameIntoClientArea(Handle, ref m); SetWindowPos(Handle, 0, 0, 0, 0, 0, 0x27); }
     void Remember() { if (_loaded && !_full && !_mini && WindowState == FormWindowState.Normal && Width > 100) { _normal = Bounds; _saveIn = 4; } }
     protected override void OnMove(EventArgs e) { base.OnMove(e); Remember(); }
-    protected override void OnResize(EventArgs e) { base.OnResize(e); Remember(); if (_feed != null) _feed.Visible = WindowState != FormWindowState.Minimized; if (_loaded) PushWindow(); }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Remember(); SeeFeed(); if (_loaded) PushWindow(); }
 
     protected override void WndProc(ref Message m)
     {
@@ -432,7 +506,7 @@ sealed partial class MainForm : Form
                 var fit = Screen.FromRectangle(Rectangle.FromLTRB(r[0], r[1], r[2], r[3])).WorkingArea; int w = r[2] - r[0], h = r[3] - r[1]; if (w > fit.Width || h > fit.Height) { w = (int)(w * Math.Min(1, scale)); h = (int)(h * Math.Min(1, scale)); }
                 Bounds = new(r[0], r[1], Math.Min(w, fit.Width), Math.Min(h, fit.Height)); return;
         }
-        base.WndProc(ref m);
+        base.WndProc(ref m); if (m.Msg == 0x7E && _loaded) BeginInvoke(() => { PushScreens(); _desk?.Place(); }); // WM_DISPLAYCHANGE
     }
 #pragma warning disable CS0649 // filled in by Windows
     struct MinMax { public Point Reserved, MaxSize, MaxPos, MinTrack, MaxTrack; }
