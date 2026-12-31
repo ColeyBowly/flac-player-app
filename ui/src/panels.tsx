@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { reporting } from './report';
 import { SERVICES, stream, act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setTheme, setVis, side, status, theme, update, notes } from './state';
-import { parseTheme, presets, type Theme } from './theme';
+import { parseTheme, presets, scenes, type Theme } from './theme';
 import { Icon } from './icons';
 import { openMenu, newPlaylist, trackMenu } from './menu';
 import { visuals } from './vis';
@@ -79,7 +79,7 @@ function Themes() {
     {!own && <p class="note">Change anything below to start your own version of {b.name}.</p>}
     <div class="swatches"><Color label="Body" value={th.body} on={body => editTheme({ body, fromCover: false })} /><Color label="Glass" value={th.glass} on={glass => editTheme({ glass, fromCover: false })} /><Color label="Glow" value={th.glow} on={glow => editTheme({ glow, fromCover: false })} /><Color label="Peaks" value={th.hot} on={hot => editTheme({ hot, fromCover: false })} /></div>
     <Check label="Take colors from the album cover" value={b.fromCover} on={fromCover => editTheme({ fromCover })} />
-    <Choice label="Artwork" value={b.scene ?? 'none'} options={[['none', 'None'], ['machine', 'Machine'], ['tabby', 'Tabby'], ['space', 'Space'], ['dash', 'Dash']]} on={scene => editTheme({ scene })} />
+    <Choice label="Artwork" value={b.scene ?? 'none'} options={scenes.map(s => [...s])} on={scene => editTheme({ scene })} />
     {(b.scene ?? 'none') === 'none' && <Choice label="Finish" value={b.finish} options={[['plain', 'Plain'], ['brushed', 'Brushed'], ['grain', 'Textured'], ['wood', 'Wood'], ['gloss', 'Gloss']]} on={finish => editTheme({ finish })} />}
     {(b.scene ?? 'none') === 'none' && <Choice label="Buttons" value={b.keys} options={[['raised', 'Raised'], ['flat', 'Flat'], ['pill', 'Rounded']]} on={keys => editTheme({ keys })} />}
     <Choice label="Clock" value={b.digits} options={[['seg14', '14-segment'], ['seg7', '7-segment'], ['type', 'Plain type']]} on={digits => editTheme({ digits })} />

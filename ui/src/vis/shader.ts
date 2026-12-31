@@ -150,3 +150,84 @@ void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; q.y+=.035; float A=.5*R.x/R.y, p
   if(k<1.02){ float z=sqrt(max(0.,1.-k*k)); vec3 n=vec3(q/wob,z); float t=T*.45; vec2 u=vec2(n.x*cos(t)+n.z*sin(t),n.y)*1.7+vec2(0,z*.6); float w=fbm(u*1.6+vec2(T*.25,0)), v=fbm(u*1.9+w*2.6-vec2(0,T*.3)); v=smoothstep(.28,.78,v+bass*.14);
     vec3 o_=mix(cg*.9+cw*.12,cw*vec3(.62,.95,.35),smoothstep(.0,.5,v)); o_=mix(o_,mix(ch,vec3(1),.35),smoothstep(.55,1.,v)); o_*=.35+.75*z; o_+=vec3(1)*pow(max(0.,dot(n,normalize(vec3(-.35,.55,.75)))),40.)*.5; c=mix(c,o_,smoothstep(1.,1.-px/rad,k)); }
   o=vec4(mix(cg,c,smoothstep(0.,.08,gl_FragCoord.x/R.x)),1); }`);
+
+
+export const towers = shader('towers', 'Towers', 'A city of pillars in blue fog, rising with every part of the sound', ['gain', 'fall', 'detail'], SAMPLE + `
+float tall(vec2 c,out float v){ float h=h21(c+.5); v=sp(.02+.82*fract(h*7.13),0.); v*=v; return .4+2.8*h*h+v*3.9; }
+void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; float go=T*.9, w=.52+detail*.16, turn=.22*sin(T*.11);
+  vec3 ro=vec3(1.8*sin(T*.13),10.6,go), f=normalize(vec3(turn,-.92,1.)), r=normalize(cross(vec3(0,1,0),f)), u=cross(f,r), rd=normalize(q.x*r+q.y*u+f*1.05), fog=cg*.75+cw*vec3(.05,.08,.17)*(1.+bass);
+  // Step from one square of the city to the next until the ray meets a tower.
+  vec2 cell=floor(ro.xz), inv=1./rd.xz, st=sign(rd.xz); float t=0., seen=60.; vec3 c=fog;
+  float start=(ro.y-7.2)/-rd.y; if(rd.y<-.02&&start>0.){ t=start; cell=floor((ro+rd*t).xz); }
+  for(int i=0;i<44;i++){ float v, h=tall(cell,v); vec3 lo=vec3(cell.x+.5-w*.5,-20.,cell.y+.5-w*.5), hi=vec3(cell.x+.5+w*.5,h,cell.y+.5+w*.5), a=(lo-ro)/rd, b=(hi-ro)/rd, n=min(a,b), x=max(a,b); float near=max(max(n.x,n.y),n.z), far=min(min(x.x,x.y),x.z);
+    if(near<far&&far>0.){ vec3 p=ro+rd*near; bool top=near==n.y; vec2 e=abs(p.xz-cell-.5)/(w*.5); float side=top?max(e.x,e.y):max(1.-(h-p.y)*1.4,min(e.x,e.y)>.94?1.:0.), edge=smoothstep(.86,.98,side), lit=top?.30:near==n.x?.15:.08;
+      c=mix(cg,mix(cw,cw*cw,.45),lit*1.5+v*(top?.75:.45*exp(-(h-p.y)*.6)))+mix(cw,ch,v)*edge*(.10+v*.9)*(top?1.:.5); seen=near; break; }
+    vec2 nx=(cell+max(st,0.)-ro.xz)*inv; if(nx.x<nx.y){ t=nx.x; cell.x+=st.x; } else { t=nx.y; cell.y+=st.y; } if(ro.y+rd.y*t<-1.||t>46.) break; }
+  c=mix(fog,c,exp(-max(0.,seen-7.)*.105));
+  // Sparks of light that loop over the roofs, each with a tail.
+  for(int i=0;i<5;i++){ float n=float(i), v=sp(.05+n*.2,0.); for(int k=0;k<9;k++){ float s=T*1.3-float(k)*.055, z=float(k)/9.; vec3 p=vec3(4.6*sin(s*.8+n*2.1)+ro.x,6.4+1.1*sin(s*1.7+n),go+9.4+3.6*sin(s*.61+n*1.4)+n*.5)-ro; float d=dot(p,f); vec2 at=vec2(dot(p,r),dot(p,u))/d*1.05; float g=length(q-at)*d, size=.10*(1.-z*.8);
+    c+=mix(mix(cw,ch,fract(n*.37+.2)),vec3(1),k==0?.7:.1)*(exp(-g*g/(size*size))*(1.-z)+(k==0?exp(-g*3.2)*(.18+v*v*.9+beat*.25):0.)); } }
+  o=vec4(mix(cg,c,smoothstep(0.,.08,gl_FragCoord.x/R.x)),1); }`);
+
+export const jellyfish = shader('jellyfish', 'Jellyfish', 'Glowing jellyfish that each swim to their own part of the sound', ['gain', 'fall', 'detail'], SAMPLE + `
+void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; float A=.5*R.x/R.y, N=floor(5.+detail*6.);
+  float ray=ns(vec2((q.x+q.y*.35)*3.2+T*.12,T*.16))*ns(vec2((q.x+q.y*.28)*8.-T*.1,3.)); vec3 c=mix(cg*.75,cg*1.1+cw*.09,smoothstep(-.6,.6,q.y))+cw*ray*smoothstep(-.35,.6,q.y)*(.24+mid*.25);
+  for(float i=0.;i<11.;i++){ if(i>=N) break; float h=h21(vec2(i,3.)), h2=h21(vec2(i,8.)), v=sp(.03+.85*i/N,0.); v*=v; float z=.45+.55*h2, size=(.075+.055*z)*(1.+(i==0.?.5:0.)), beatv=.5+.5*sin(T*(2.2+h)+i*2.), pump=clamp(v*1.1+beatv*.15,0.,1.);
+    vec2 at=vec2(mix(-A,A,fract((i+.5)/N*1.0+.07*h))+.05*sin(T*.4+i*2.),fract(h+T*(.028+.03*h2))*1.7-.85); at.y+=v*.03; float lean=.25*cos(T*.4+i*2.); vec2 p=(q-at)/size; p=vec2(p.x+p.y*lean,p.y);
+    if(abs(p.x)>3.||p.y<-5.||p.y>2.2){ continue; } vec3 k=mix(cw,ch,step(.6,fract(h*5.3))*.9); float wide=1.08-.26*pump, high=.82+.22*pump; vec2 b=vec2(p.x/wide,p.y/high); float r=length(b), foot=-.12+.07*cos(b.x*14.)*(1.-pump*.5), px=2.5/(R.y*size);
+    float bell=smoothstep(1.,1.-px,r)*smoothstep(foot-px,foot+px,b.y), rim=smoothstep(.62,1.,r), ribs=.5+.5*cos(atan(b.x,b.y+.35)*13.);
+    // Arms trail behind the bell, thinner toward the tips.
+    float arms=0.; if(b.y<.05){ float down=-p.y; for(int j=0;j<6;j++){ float n=float(j)-2.5, len=2.2+1.5*h21(vec2(n,i)), sway=(.10+.10*down)*sin(down*1.9-T*(3.2+h)+n*.7+i); arms+=smoothstep(.055+px,.0,abs(p.x-n*.27*(1.-down*.05)-sway))*smoothstep(len,.2,down)*(abs(n)<1.?1.2:.7); } }
+    float glow=exp(-max(0.,length(p-vec2(0,.25))-.7)*2.4); c+=k*glow*(.05+v*.42)*z; c+=k*arms*(.16+v*.65)*z*(1.-bell); c=mix(c,mix(cg,k,.30+.35*v),bell*.5*z); c+=k*bell*(rim*.55+ribs*.16+.10)*(.45+v*1.1)*z; c+=mix(k,vec3(1),.6)*exp(-length((p-vec2(0,.30))*vec2(1.,1.5))*5.)*(.15+v*1.1)*z; c+=vec3(1)*bell*smoothstep(.20,.0,length(b-vec2(-.42,.55)))*.20; }
+  // Bubbles.
+  for(float l=0.;l<2.;l++){ vec2 g=vec2(q.x*(9.+l*5.),q.y*(5.+l*3.)-T*(.55+l*.3)), id=floor(g); float h=h21(id+l*17.); if(h>.80){ vec2 d=(fract(g)-.5-vec2(.25*sin(T*2.+h*40.),0))/vec2(9.+l*5.,5.+l*3.); float rr=.006+.012*fract(h*91.), e=length(d); c+=mix(cw,vec3(1),.4)*(smoothstep(.0022,.0,abs(e-rr))*.45+smoothstep(rr*.35,0.,length(d-vec2(-.35,.35)*rr))*.6); } }
+  o=vec4(mix(cg,c,smoothstep(0.,.08,gl_FragCoord.x/R.x)),1); }`);
+
+export const pixels = shader('pixels', 'Pixel party', 'Little pixel critters riding towers of blocks', ['gain', 'fall', 'detail'], SAMPLE + `
+const int BOD[16]=int[16](2049,3075,4095,3315,3579,3999,2046,780, 0,3075,4095,4095,3315,3999,1902,1542);
+void main(){ float px=max(2.,floor(R.y/(74.+detail*70.))); vec2 g=floor(gl_FragCoord.xy/px), G=floor(R/px), inpx=fract(gl_FragCoord.xy/px); float n=floor(G.x/16.), off=floor((G.x-n*16.)*.5), x=g.x-off, c=floor(x/16.), lx=x-c*16.; bool in_=c>=0.&&c<n; float v=in_?sp(.02+.9*(c+.5)/n,0.):0.; v*=v;
+  float top=floor(min(1.,v*1.45)*(G.y*.66-14.)/5.)*5.+3.; vec3 col=cg; float sk=g.y/G.y;
+  // A setting sun of scan lines and a few stars.
+  vec2 s=(g-vec2(G.x*.5,G.y*.52))/G.y; float sun=step(length(s),.34+bass*.03)*step(.18+.5*clamp(-s.y*1.6+.1,0.,1.),fract(g.y/6.+T*.0)+.001); col=mix(col,mix(mix(cg,ch,.5),mix(cg,cw,.42),clamp(.5-s.y*1.7,0.,1.)),sun*.55);
+  float star=step(.9965,h21(g+3.)); col+=cw*star*step(.4,sk)*(1.-sun)*(.25+.75*step(.5,fract(T*.8+h21(g.yx)*3.)));
+  if(in_&&g.y<top&&lx>=1.&&lx<15.){ float row=floor(g.y/5.), ly=g.y-row*5.; vec3 k=mix(cw,ch,clamp(row*5./(G.y*.55),0.,1.)); float lit=ly<4.?(ly==3.||lx==1.?1.15:ly==0.||lx==14.?.55:.85):.12; col=mix(cg,k,.92)*lit; if(row*5.+5.>top-1.&&ly<4.) col=mix(col,vec3(1),.25); }
+  // One critter on every tower. They crouch and hop with the beat, out of step with their neighbours.
+  if(in_){ float who=mod(c,2.), hop=floor(5.*beat*(who<.5?1.:.45)+.5), y=g.y-top-1.-hop, X=lx-2.; bool alt=beat>.35!=(who<.5); if(X>=0.&&X<12.&&y>=0.&&y<8.){ int bits=BOD[(alt?8:0)+7-int(y)]; if((bits>>int(X)&1)==1){ float hue=fract(h21(vec2(c,5.))*3.); vec3 k=hue<.34?ch:hue<.67?cw:mix(cw.gbr,vec3(1),.25); col=k*(.92+.35*beat); } } }
+  float grid=smoothstep(0.,.14,min(inpx.x,inpx.y)); col*=mix(.62,1.,px>2.5?grid:1.); col*=.93+.07*sin(gl_FragCoord.y*2.1); vec2 u=gl_FragCoord.xy/R-.5; col*=1.-.55*dot(u,u);
+  o=vec4(mix(cg,col,smoothstep(0.,.06,gl_FragCoord.x/R.x)),1); }`);
+
+export const lights = shader('lights', 'Light wall', 'A stage wall of colored bulbs running patterns to the music', ['gain', 'fall', 'detail'], SAMPLE + `
+vec3 hue(float h){ return .5+.5*cos(6.28318*(h+vec3(0.,.67,.33))); }
+float pat(float m,vec2 p,float A){ float x=abs(p.x)/A, y=abs(p.y)*2., r=length(p), v;
+  if(m<1.){ v=sp(x*.92,0.); v=v*v*1.05; return smoothstep(v+.06,v-.02,y)*(.55+.45*y/max(v,.05)); }
+  if(m<2.){ v=sp(.03+.5*abs(atan(p.x,-p.y))/3.14159,min(2.+r*58.,92.)); return v*v*1.25; }
+  if(m<3.){ float d=x*.8+y*.5; v=sp(clamp(.04+.8*abs(fract(d*1.5-T*.5)*2.-1.),0.,1.),min(2.+d*30.,92.)); return v*v*1.2; }
+  v=sp(fract(p.x/A*.5+.5),1.)*.42+.10*sin(p.x*5.+T*2.); return exp(-abs(p.y-v)*11.)*1.1+exp(-abs(p.y+v)*11.)*.6; }
+void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; float A=.5*R.x/R.y, n=floor(16.+detail*22.); vec2 g=q*n, id=floor(g)+.5, f=g-id, p=id/n; float when=T/9., m=mod(floor(when),4.), blend=smoothstep(.93,1.,fract(when));
+  float k=mix(pat(m,p,A),pat(mod(m+1.,4.),p,A),blend); k=clamp(k+beat*.22*exp(-abs(length(p)-(1.-beat)*.95)*9.),0.,1.2);
+  vec3 h=mix(hue(abs(p.x)/A*.55+p.y*.25-T*.06),vec3(1),max(0.,k-.85)*1.6); float r=length(f), px=n/R.y, bulb=smoothstep(.36+px,.36-px,r), cup=smoothstep(.47+px,.47-px,r);
+  vec3 c=cg*.8; c=mix(c,cg*1.35+vec3(.016),cup); c=mix(c,mix(cg+vec3(.045),h*(.55+.65*exp(-r*r*9.)),k)*(1.+.25*k),bulb); c+=h*k*k*exp(-r*3.2)*.34; c+=vec3(1)*smoothstep(.10,.0,length(f-vec2(-.13,.14)))*(.07+.3*k);
+  o=vec4(mix(cg,c,smoothstep(0.,.07,gl_FragCoord.x/R.x)),1); }`);
+
+export const ghost = shader('ghost', 'Ghost signal', 'Something in the static that sings along', ['gain', 'fall', 'detail'], SAMPLE + `
+void main(){ vec2 F=gl_FragCoord.xy, q=(F-.5*R)/R.y; float clk=floor(T*34.), line=floor(F.y/3.), y=F.y/R.y;
+  // Lines slip sideways with the wave, and a band of worse trouble drifts up the tube.
+  float trouble=smoothstep(.09,.0,abs(fract(y-T*.09)-.5)), slip=sp(y,1.)*(.05+.22*trouble)+(h21(vec2(line,clk))-.5)*(.006+.09*trouble*mid)+beat*.05*(ns(vec2(line*.08,clk))-.5); vec2 p=q; p.x+=slip;
+  float cell=max(1.5,R.y/320.), snow=h21(floor(vec2(F.x,F.y)/cell)+fract(clk*vec2(.137,.731))*91.), k=snow*(.10+.20*treb+.16*trouble);
+  float here=smoothstep(.16,.62,ns(vec2(T*.42,2.)))*.75+.25; vec2 s=(p-vec2(.07*sin(T*.5),.02*sin(T*.8)))/(.40+bass*.035); s.x*=1.+.10*sin(s.y*3.+T); float open=clamp(mid*1.25-.12,0.,1.);
+  float face=smoothstep(1.05,.35,length(vec2(s.x*1.42,s.y<0.?s.y*.92:s.y*1.12))), cheek=.72+.28*smoothstep(.1,.5,abs(abs(s.x)-.30)+abs(s.y+.22)*.7); vec2 e=vec2(abs(s.x)-.27,s.y-.17+.10*abs(s.x)); float shut=step(.965,fract(T*.23))*.9;
+  float eye=smoothstep(1.25,.55,length(e/vec2(.165,.215*(1.-shut)))), mouth=smoothstep(1.25,.6,length((s-vec2(0,-.42-open*.10))/vec2(.13+.03*(1.-open),.035+open*.27))), nose=smoothstep(1.2,.5,length((vec2(abs(s.x)-.035,s.y+.10))/vec2(.025,.05)));
+  float wisp=.62+.38*fbm(p*5.+vec2(0,-T*.6)); k*=1.-.55*here*face; k+=here*face*cheek*wisp*(.80+.22*bass)*(1.-.97*max(max(eye,mouth),nose*.7)); k+=here*(1.-shut)*exp(-length(e-vec2(.02*sin(T*.9),.0))*34.)*(.7+beat*.6);
+  k+=exp(-max(0.,length(s*vec2(1.2,.85))-.9)*4.5)*.10*here*(.5+bass); float w=(y-.09)*R.y/R.y-sp(F.x/R.x,1.)*.05; k+=exp(-abs(w)*150.)*.5;
+  k*=.80+.20*sin(F.y*3.14159*2./max(3.,R.y/170.)); vec2 u=F/R-.5; k*=1.-1.15*dot(u,u); k*=.94+.06*sin(T*40.);
+  vec3 c=ramp(min(k,.76))+vec3(1)*max(0.,k-.76)*.5; o=vec4(mix(cg,c,smoothstep(0.,.08,F.x/R.x)),1); }`);
+
+export const lava = shader('lava', 'Lava', 'Warm wax that swells, splits and climbs with the music', ['gain', 'fall', 'detail'], SAMPLE + `
+void main(){ vec2 q=(gl_FragCoord.xy-.5*R)/R.y; float A=.5*R.x/R.y, N=floor(8.+detail*10.), f=0.; vec2 g=vec2(0); float hot=0.;
+  for(float i=0.;i<18.;i++){ if(i>=N) break; float h=h21(vec2(i,2.)), h2=h21(vec2(i,6.)), v=sp(.02+.8*i/N,0.); v*=v; float a=T*(.16+.17*h)+h2*6.283, up=-cos(a); vec2 at=vec2(A*.92*(fract(i*.618+.13)*2.-1.)+.09*sin(a*1.3+i),up*.56); float r=.055+.055*h2+v*.085, tall=1.+.55*sin(a)*sin(a); vec2 d=q-at; d.y/=tall; float w=r*r/(dot(d,d)+.0004); f+=w; g-=2.*w*d/(dot(d,d)+.0004); hot+=w*v; }
+  // Pools at the foot and the cap that the wax leaves and rejoins.
+  float wob=.02*sin(q.x*5.+T*.7)+.015*sin(q.x*11.-T), lo=q.y+.60+wob-bass*.03, hi=.60-q.y+wob; float a1=.012/max(.002,lo*lo), a2=.007/max(.002,hi*hi); f+=a1+a2; g.y+=-2.*a1/max(.05,lo)+2.*a2/max(.05,hi); hot/=f;
+  float px=length(g)*1.5/R.y, m=smoothstep(1.-px,1.+px,f), deep=clamp((f-1.)*.55,0.,1.); vec3 n=normalize(vec3(-g*.16*(1.-deep),.42+deep)); float low=smoothstep(.62,-.6,q.y);
+  vec3 oil=mix(cg,mix(cg,mix(cw,ch,.35),.42+bass*.22),low*low)+cw*.05*fbm(q*2.+vec2(0,-T*.15)); oil+=mix(ch,cw,.4)*smoothstep(.25,1.,f)*(1.-m)*(.10+hot*.35+low*.08);
+  float under=clamp(.5-.6*n.y,0.,1.), rim=1.-n.z; vec3 wax=mix(ch*vec3(.62,.42,.42),ch,.35+.65*low); wax=mix(wax,cw,clamp(under*.45*low+hot*.75+deep*.12,0.,.9)); wax*=.62+.42*n.z+under*.35*low; wax+=mix(cw,vec3(1),.5)*pow(max(0.,dot(n,normalize(vec3(-.42,.62,.66)))),26.)*.55; wax+=cw*rim*rim*.18;
+  vec3 c=mix(oil,wax,m); o=vec4(mix(cg,c,smoothstep(0.,.08,gl_FragCoord.x/R.x)),1); }`);

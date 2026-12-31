@@ -69,7 +69,7 @@ The pieces on the frame react to the music, and each theme brings its own visual
 
 The skull in Hive sings along. Faceplate separates the voice from each song once, in the background, with [Spleeter](https://github.com/deezer/spleeter) (MIT, in the [ONNX conversion](https://huggingface.co/Best-Practice/spleeter-4stems-onnx) by Best-Practice, Apache-2.0), and keeps only how open the mouth should be. Streams cannot be looked at ahead, so there it follows the middle of the mix and the timed lyrics.
 
-Hive, Lazy tabby, Deep space and Dash 2001 use artwork modelled in Blender by `art/make_skins.py`. The notes and buttons in the game come from `art/make_gems.py`. Run `art/render.ps1` to render them again.
+Hive, Lazy tabby, Deep space, Dash 2001, Startup 2000, Aquarium, Arcade, Robot helmet, Haunted TV and Lava lamp use artwork modelled in Blender by `art/make_skins.py` and `art/more_skins.py`. The arcade sign spells out the song that is playing. The notes and buttons in the game come from `art/make_gems.py`. Run `art/render.ps1` to render them again.
 
 ## Licences of the game's notes
 

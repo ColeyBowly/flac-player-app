@@ -93,7 +93,7 @@ export function setPrefs(p: Partial<Prefs>) {
 export const setVis = (v: Partial<VisPrefs>) => setPrefs({ vis: { ...prefs.value.vis, ...v } });
 export function setEngine(p: Partial<EngineCfg>) { engine.value = { ...engine.value, ...p }; act('configure', { settings: engine.value }); }
 
-const suits: Record<string, string> = { machine: 'hive', tabby: 'yarn', space: 'warp', dash: 'reactor' };
+const suits: Record<string, string> = { machine: 'hive', tabby: 'yarn', space: 'warp', dash: 'reactor', startup: 'towers', aquarium: 'jellyfish', arcade: 'pixels', helmet: 'lights', haunted: 'ghost', lava: 'lava' };
 /** Each theme brings its own visualizer, or the one last used with it. */
 export function setTheme(id: string, more: Partial<Prefs> = {}) {
   const p = prefs.value; if (id === p.themeId) return; if (!p.visByTheme) { setPrefs({ ...more, themeId: id }); return; }

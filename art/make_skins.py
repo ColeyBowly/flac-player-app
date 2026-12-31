@@ -1,7 +1,7 @@
 """Renders the sculpted theme artwork with Blender. Run through art/render.ps1.
 blender -b --factory-startup -P make_skins.py -- <scene> <outdir> <part,part>
 One Blender unit is ten interface pixels. Every camera looks straight down."""
-import bpy, bmesh, sys, math, random
+import bpy, bmesh, sys, math, random, os
 from mathutils import Matrix, Vector
 SCENE, OUT, PARTS = sys.argv[sys.argv.index('--') + 1:][:3]
 PARTS = PARTS.split(',')
@@ -10,7 +10,7 @@ M = [Matrix()]  # current transform, so an edge can be built once and placed fou
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.samples = 80; s.cycles.use_denoising = True
+    s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.samples = int(os.environ.get('SKIN_SAMPLES', 80)); s.cycles.use_denoising = True
     s.render.film_transparent = True; s.view_settings.view_transform = 'Standard'; s.render.image_settings.color_mode = 'RGBA'
     p = bpy.context.preferences.addons['cycles'].preferences
     for kind in ('OPTIX', 'CUDA'):
@@ -18,22 +18,24 @@ def reset():
         except TypeError: pass
     for d in p.devices: d.use = d.type != 'CPU'
     s.cycles.device = 'GPU'
+    if os.environ.get('SKIN_CPU'): s.cycles.device = 'CPU'; s.render.threads_mode = 'FIXED'; s.render.threads = int(os.environ['SKIN_CPU'])  # leaves the graphics card to whoever is playing
     M[0] = Matrix(); MATS.clear()
 
-def shoot(name, w, h, scale, cx=0, cy=0, key=1.0, fill=.35, keycol=(1, .97, .92), fillcol=(.6, .75, 1)):
-    s = bpy.context.scene; cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam)
+def shoot(name, w, h, scale, cx=0, cy=0, key=1.0, fill=.35, keycol=(1, .97, .92), fillcol=(.6, .75, 1), world=1.):
+    world_k = world; s = bpy.context.scene; cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam)
     cam.data.type = 'ORTHO'; cam.data.ortho_scale = max(w, h) / 10; cam.data.clip_end = 500; cam.location = (cx, cy, 100); s.camera = cam
+    if getattr(shoot, 'camera', None): pos, at, lens = shoot.camera; cam.data.type = 'PERSP'; cam.data.lens = lens; cam.location = pos; cam.rotation_euler = (Vector(at) - Vector(pos)).to_track_quat('-Z', 'Y').to_euler()
     def sun(rot, e, col, ang):
         l = bpy.data.lights.new('sun', 'SUN'); l.energy = e; l.color = col; l.angle = ang
         o = bpy.data.objects.new('sun', l); o.rotation_euler = rot; s.collection.objects.link(o)
     sun((math.radians(-42), math.radians(-30), 0), 3.6 * key, keycol, .15); sun((math.radians(50), math.radians(42), 0), 1.6 * fill / .35, fillcol, .5)
     world = bpy.data.worlds.new('w'); s.world = world; world.use_nodes = True
-    nt = world.node_tree; bg = nt.nodes['Background']; bg.inputs[1].default_value = 1
+    nt = world.node_tree; bg = nt.nodes['Background']; bg.inputs[1].default_value = world_k
     # A soft studio gradient, so metal has something to reflect.
     tc = nt.nodes.new('ShaderNodeTexCoord'); wv = nt.nodes.new('ShaderNodeTexNoise'); wv.inputs['Scale'].default_value = 2.2
     r = nt.nodes.new('ShaderNodeValToRGB'); r.color_ramp.elements[0].position = .42; r.color_ramp.elements[0].color = (.03, .035, .04, 1); r.color_ramp.elements[1].position = .62; r.color_ramp.elements[1].color = (.75, .78, .8, 1)
     nt.links.new(tc.outputs['Generated'], wv.inputs[0]); nt.links.new(wv.outputs[0], r.inputs[0]); nt.links.new(r.outputs[0], bg.inputs[0])
-    s.render.resolution_x = int(w * scale); s.render.resolution_y = int(h * scale); s.render.filepath = f'{OUT}/{name}.png'
+    s.render.resolution_x = int(w * scale); s.render.resolution_y = int(h * scale); s.render.resolution_percentage = int(os.environ.get('SKIN_PERCENT', 100)); s.render.filepath = f'{OUT}/{name}.png'
     bpy.ops.render.render(write_still=True); print('RENDERED', name, flush=True)
 
 # ---- Materials ----
@@ -409,4 +411,5 @@ def dash():
         for k, (y0, y1) in enumerate([(20, 42), (6, 12), (-6, -22), (-16, -52)]): pts = [(ox - 27, oy + y0 * .7, 2), (ox - 50, y0 + 5, 5), (ox - 80, y1, 4), (-150, y1 * 1.1, 0)]; pipe(pts, 1.7, SH(), smooth=True); pipe([(x, y, z + 1.65) for x, y, z in pts], .22, LI(), smooth=True)
         shoot('bg', 2560, 1440, 1, key=.55, fill=.3, fillcol=(.4, 1, .3))
 
-{'machine': machine, 'tabby': tabby, 'space': space, 'dash': dash}[SCENE]()
+here = os.path.dirname(os.path.abspath(__file__)); exec(compile(open(os.path.join(here, 'more_skins.py'), encoding='utf-8').read(), 'more_skins.py', 'exec'))
+({'machine': machine, 'tabby': tabby, 'space': space, 'dash': dash} | MORE)[SCENE]()
