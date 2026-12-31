@@ -75,6 +75,18 @@ public class EarTests
     }
 
     [Fact]
+    public void CopiesARiffFromWhereItComesBack()
+    {
+        // Ten seconds of a tune that never repeats itself, then the same again, and then something else. People wrote it down the second time.
+        var random = new Random(3); int[] tune = [.. Enumerable.Range(0, 20).Select(_ => random.Next(12))], other = [.. Enumerable.Range(0, 80).Select(_ => random.Next(12))]; const double fps = 22050 / 256.0; int Key(double t) => t < 20 ? tune[(int)(t / .5) % 20] : other[(int)((t - 20) / .5) % 80];
+        Solos.Heard Heard(Func<double, int> key) { var x = Enumerable.Range(0, (int)(60 * fps)).Select(f => { var v = new float[88]; v[30 + key(f / fps)] = .6f; return v; }).ToArray(); return new(0, x, x); }
+        var song = Enumerable.Range(0, 240).Select(i => (i * .25, 20 + i / 2 % 4 * 5)); SortedDictionary<int, Solos.Mark> made = Chart(20, 40), rest = Chart(40, 120); for (var i = 0; i < 20; i++) { made.Remove((20 + i) * Res + Res / 2); made[(20 + i) * Res] = new(1 << tune[i] % 5 | 1 << (tune[i] + 1) % 5, 0, Res / 2); } foreach (var (t, m) in rest) made[t] = m;
+        var ear = new Ear(Guitar(song, 60), Quiet(60), Fps) { Sides = Heard(Key) }; Assert.Equal(20, ear.Fill(made, Res, Sec, 3)); for (var i = 0; i < 20; i++) Assert.Equal(made[(20 + i) * Res].Bits, made[i * Res].Bits);
+        // When it does not come back, it has to listen for itself.
+        var alone = Chart(20, 120); new Ear(Guitar(song, 60), Quiet(60), Fps) { Sides = Heard(t => t < 10 ? tune[(int)(t / .5)] : other[(int)(t / .5) % 80]) }.Fill(alone, Res, Sec, 3); Assert.All(alone.Where(n => n.Key < 20 * Res), n => Assert.True(n.Value.Bits is 1 or 2 or 4 or 8 or 16));
+    }
+
+    [Fact]
     public void ReadsTheTablesOfTheNoteMaker()
     {
         var song = Enumerable.Range(0, 160).Select(i => (i * .25, 20 + i / 2 % 4 * 5)); var sounds = new[] { Quiet(40), Quiet(40), Quiet(40), Guitar(song, 40), Quiet(40), Quiet(40) }; var n = sounds[0][0].Length;

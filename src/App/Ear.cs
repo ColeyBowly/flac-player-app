@@ -162,14 +162,17 @@ sealed class Ear
             // Silence at either end does not count, such as the end of the song.
             if (z - i > 20 && _level[i] < _loud - 22) { while (i < z && _level[i] < _loud - 22) i++; a = Math.Max(a, i / _fps - .15); } if (z - i > 20 && _level[z - 1] < _loud - 22) { while (z > i && _level[z - 1] < _loud - 22) z--; b = Math.Min(b, z / _fps + .1); } if (z - i < 20 || b - a < (g == notes.Length ? 8 : shortest)) continue; // people rarely chart what still rings and crackles after the last note
             var there = _level[i..z]; if (Percentile(there, 50) < _loud - 17.5 || there.Count(e => e > _loud - 22) < .7 * there.Length) continue; // no guitar
+            if (Again(made, res, sec, a, b) is var copied && copied > 0) { added += copied; continue; }
             var hits = 0; for (var t = i + 2; t < z - 2; t++) { if (_all[t] <= .5 * usual) continue; var top = true; for (var k = Math.Max(i, t - 4); top && k < Math.Min(z, t + 5); k++) top = _all[k] <= _all[t]; if (top) hits++; } if (hits < (level == 0 ? 1.2 : 2) * (b - a)) continue; // it only rings
-            // Of all 16ths, the surest ones that leave room for each other, and rather those on the half beats. Closer than eight a second it is mostly guessing, and easier levels want fewer.
-            const double quick = .116;
+            // Of all 16ths, the surest ones that leave room for each other, and rather those on the half beats. Easier levels want fewer.
+            const double sure = .37;
             var step = res / 4; var ticks = new List<int>(); for (var t = 0; sec(t) < b - .1; t += step) if (sec(t) > a + (g == 0 ? .02 : .1) && sec(t) * _fps < _frames - 8) ticks.Add(t); if (ticks.Count < 4) continue;
             var at = ticks.Select(t => sec(t)).ToArray(); var p = Starts([.. ticks], at, res);
+            // Closer than eight a second it is mostly guessing. If hardly anything is picked between the half beats, people write no more than the half beats, as over a tune that rings.
+            var quick = Enumerable.Range(0, p.Length).Where(k => ticks[k] / step % 2 == 1).Select(k => (double)Near(_all, Math.Clamp((int)Math.Round(at[k] * _fps), 1, _frames - 2))).DefaultIfEmpty(0).Average() > usual ? .116 : .2;
             List<int> Pick(double space, double beat)
             {
-                var o = new List<int>(); foreach (var k in Enumerable.Range(0, p.Length).Where(k => p[k] > .37).OrderByDescending(k => p[k] + (ticks[k] / step % 2 == 0 ? .15 : 0) + (ticks[k] % res == 0 ? beat : 0))) if (o.TrueForAll(q => Math.Abs(at[q] - at[k]) >= space)) o.Add(k); o.Sort(); return o;
+                var o = new List<int>(); foreach (var k in Enumerable.Range(0, p.Length).Where(k => p[k] > sure).OrderByDescending(k => p[k] + (ticks[k] / step % 2 == 0 ? .15 : 0) + (ticks[k] % res == 0 ? beat : 0))) if (o.TrueForAll(q => Math.Abs(at[q] - at[k]) >= space)) o.Add(k); o.Sort(); return o;
             }
             var keep = Pick(level switch { 0 => .7, 1 => .35, _ => quick }, level < 2 ? .3 : 0); if (keep.Count < Math.Max(4, (level == 0 ? .6 : .8) * (b - a))) continue;
             var starts = keep.Select(k => at[k]).ToArray();
@@ -183,6 +186,47 @@ sealed class Ear
         }
         return added;
     }
+    /// <summary>
+    /// A riff usually comes back, often louder and clearer than where nobody dared to write it. Finds where else the song sounds like the empty stretch and writes the same notes here, as people do.
+    /// Returns how many, or none if nothing is alike enough or there is nothing to copy there.
+    /// </summary>
+    int Again(SortedDictionary<int, Solos.Mark> made, int res, Func<double, double> sec, double a, double b)
+    {
+        if ((_tones ??= Tones()) is not { } x) return 0; const double fps = 22050 / 256.0 / Every; int Frame(double s) => Math.Clamp((int)(s * fps), 0, x.Length - 1); var step = res / 4; int Tick(double s) { var t = 0; while (sec(t + step) <= s) t += step; return s - sec(t) < sec(t + step) - s ? t : t + step; }
+        // Noise at one end can hide it, such as a run-up to the drums, so each two thirds are also tried alone.
+        foreach (var (p, q) in new[] { (a, b), (a, a + .65 * (b - a)), (b - .65 * (b - a), b) })
+        {
+            int i = Frame(p), n = Frame(q) - i, near = (int)(1.5 * fps); if (n < 2 * fps || x.Length < 4 * n) continue;
+            var own = 0d; for (var t = 0; t < n; t++) own += Dot(x[i + t], x[i + t]); var all = x.Select(v => Dot(v, v)).ToArray(); var there = all.Take(n).Sum(); var fit = new double[x.Length - n];
+            Parallel.For(0, fit.Length, s => { double m = 0; for (var t = 0; t < n; t++) m += Dot(x[i + t], x[s + t]); fit[s] = m; });
+            for (var s = 0; s < fit.Length; s++) { fit[s] /= Math.Sqrt(own * there) + 1e-9; there += all[s + n] - all[s]; if (Math.Abs(s - i) < near) fit[s] = 0; }
+            var mean = fit.Average(); var spread = Math.Sqrt(fit.Average(v => (v - mean) * (v - mean))) + 1e-9; var best = fit.Max(); if (!(best > .5 && best > 4 * spread || best > .8)) continue;
+            // Of the places alike, the one whose notes go best with what is picked here, and rather whole bars away.
+            (double Score, (int At, Solos.Mark Value)[] Notes) choice = (double.MinValue, []); int first = Tick(a), last = Tick(b); var grid = new List<int>(); for (var t = first; t < last; t += step) if (sec(t) * _fps < _frames - 8) grid.Add(t); if (grid.Count < 8) return 0; var starts = Starts([.. grid], [.. grid.Select(t => sec(t))], res); var sure = starts.Sum();
+            foreach (var s in Enumerable.Range(1, fit.Length - 2).Where(s => fit[s] > .7 * best && fit[s] >= fit[s - 1] && fit[s] > fit[s + 1]).OrderByDescending(s => fit[s]).Take(8))
+            {
+                // It has to fall on a beat at both ends, so at the same speed.
+                var away = (s - i) / fps; int from = Tick(p), to = Tick(q); if (p + away < 0) continue; var by = (int)Math.Round((Tick(sec(from) + away) - from) / (double)res) * res; if (Math.Abs(sec(from + by) - sec(from) - away) > .08 || Math.Abs(sec(to + by) - sec(to) - away) > .08) continue;
+                var notes = made.Where(m => m.Value.Bits != 0 && m.Key - by is var t && t >= first && t <= last && sec(t) >= a && sec(t) < b - .09).Select(m => (At: m.Key - by, m.Value)).ToArray();
+                if (notes.Length < Math.Max(4, .6 * (b - a)) || notes.Zip(notes.Skip(1), (u, v) => sec(v.At) - sec(u.At) - (sec(u.At + u.Value.Held) - sec(u.At))).Append(sec(notes[0].At) - a).Append(b - sec(notes[^1].At + notes[^1].Value.Held)).Max() > 2) continue; // as empty there
+                var score = fit[s] + 2 * notes.Sum(m => starts[Math.Clamp((m.At - first + step / 2) / step, 0, starts.Length - 1)]) / (notes.Length + sure) + (by % (4 * res) == 0 ? .05 : 0); if (score > choice.Score) choice = (score, notes);
+            }
+            foreach (var (at, note) in choice.Notes) made[at] = note with { Held = Math.Min(note.Held, Math.Max(0, last - at - step / 2)) }; if (choice.Notes.Length > 0) return choice.Notes.Length;
+        }
+        return 0;
+    }
+    const int Every = 4; float[][]? _tones;
+    /// <summary>For the whole song, which of the twelve tones stand out against what is usual around there, so that it does not matter how the guitar is recorded.</summary>
+    float[][]? Tones()
+    {
+        if (Sides is not { Sounds: { Length: > 2000 } sounds }) return null; var n = sounds.Length / Every; var x = new float[n][];
+        for (var t = 0; t < n; t++) { var v = x[t] = new float[12]; for (var k = 0; k < 88; k++) { var m = 0f; for (var f = 0; f < Every; f++) m += MathF.Sqrt(Math.Max(0, sounds[t * Every + f][k])); v[k % 12] += m / Every; } }
+        var wide = (int)(3 * 22050 / 256.0 / Every); var o = new float[n][]; for (var t = 0; t < n; t++) o[t] = new float[12];
+        for (var k = 0; k < 12; k++) { double sum = 0; int a = 0, b = 0; for (var t = 0; t < n; t++) { while (b < Math.Min(n, t + wide)) sum += x[b++][k]; while (a < t - wide) sum -= x[a++][k]; o[t][k] = (float)(x[t][k] - sum / (b - a)); } }
+        return o;
+    }
+    static double Dot(float[] a, float[] b) { var s = 0f; for (var i = 0; i < a.Length; i++) s += a[i] * b[i]; return s; }
+
     /// <summary>Frets for single notes, from what they sound like: they move when the sound does, in the direction it does, and come back to where they were when it does.</summary>
     internal int[] Lanes(double[] at, int top)
     {
