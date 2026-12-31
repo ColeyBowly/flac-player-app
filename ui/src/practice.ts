@@ -31,5 +31,5 @@ export function practiceChart(c: Chart, level: number, rate: number, loop: Loop)
       stars.push(at(Math.max(start, power[i])), at(Math.min(end, power[i + 1])));
   }
   const levels = [...c.levels]; levels[level] = notes;
-  return { chart: { ...c, bpm: c.bpm / scale, beats, bars, bar: bars[0] ?? 0, stars, levels }, period, block, loop, elapsed: 0 };
+  return { chart: { ...c, bpm: c.bpm / scale, beats, bars, bar: bars[0] ?? 0, stars, solos: [], levels }, period, block, loop, elapsed: 0 };
 }

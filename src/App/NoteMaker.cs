@@ -18,7 +18,7 @@ public sealed record NotesView(string State, double Progress, long Left, string[
 /// Notes written by networks that learned from charts people made: Autochart's Fretformer 3. Autochart is a separate program that comes with Faceplate
 /// and is started for one song at a time. The networks and what they run on are large, so they are fetched only when somebody asks for them.
 /// </summary>
-sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? handler = null, string? decoder = null)
+sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? handler = null, string? decoder = null, Solos? solos = null)
 {
     sealed record Item(string Group, string Path, string Url, long Size, string Sha256);
     public static readonly string[] Levels = ["easy", "medium", "hard", "expert"]; static readonly string[] Instruments = ["guitar", "drums", "bass"];
@@ -109,21 +109,35 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             // Easy guitar comes out busier than the official charts unless about one note a second is asked for.
             // Left alone, busy guitar parts stay on one fret for longer than people write them.
             var knobs = new Dictionary<string, int>(); if (part == "guitar" && level >= 2) knobs["movement"] = 4;
-            var ask = new { difficulty = Levels[level], temperature = .95, topP = .98, seed = 7, seedMode = "fixed", knobs, nps = level == 0 && part == "guitar" ? 1 : (int?)null, guidanceScale = 2, timingRaw = true };
-            var job = Path.Combine(o, "job.json"); await File.WriteAllTextAsync(job, JsonSerializer.Serialize(new
+            var lead = part == "guitar" && level >= 2; var share = lead ? .88 : 1;
+            async Task<string> Make(string o, double temperature, object? inpaint, Action<double> progress)
             {
-                schemaVersion = 1, jobId = "faceplate", generatorId = name, generatorLabel = maker.GetProperty("label").GetString(), generator = maker, engineVersion = manifest.RootElement.GetProperty("engineVersion").GetString(), audioPath = song, audioSha256 = key, originalAudioSha256 = key,
-                sourceTransform = new { kind = "original", leadInSilenceSeconds = 0, leadInSilenceMs = 0, key = "lead-in:0", label = "" }, outputDir = o, cacheDir = cache, demucsWorkspace = split, timingWorkspace = beats, title = "Song", metadata = new { title = "Song", artist = "" }, difficulty = Levels[level],
-                generation = new { generatorId = name, controls = ask, resolved = ask }, hardwareMode = "auto", engine = new { platform = "win32", runtime = maker.GetProperty("runtime"), modelsFolder = Path.Combine(folder, "models"), modelRoots = new[] { Path.Combine(folder, "models") } }, createdAt = 0,
-            }), stop);
-            var go = new ProcessStartInfo(Path.Combine(folder, "node.exe"), [Path.Combine(_engine, "bin", "autochart-engine.cjs"), "generate", "--job", job]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder };
-            go.Environment["NODE_PATH"] = Path.Combine(folder, "node_modules"); go.Environment["AUTOCHART_FFMPEG_PATH"] = decoder ?? Environment.ProcessPath; go.Environment.Remove("NODE_OPTIONS"); go.Environment.Remove("ELECTRON_RUN_AS_NODE");
-            using var p = Process.Start(go) ?? throw new InvalidOperationException("The note maker did not start."); try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            using var _ = stop.Register(() => { try { p.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }); var last = ""; var errors = p.StandardError.ReadToEndAsync(CancellationToken.None);
-            while (await p.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line) if (Tell(line, ref last) is { } v) progress(v);
-            await p.WaitForExitAsync(CancellationToken.None); stop.ThrowIfCancellationRequested(); var file = Path.Combine(o, "chart", "notes.chart");
-            if (p.ExitCode != 0 || !File.Exists(file)) { var said = await errors; throw new InvalidOperationException($"The note maker stopped ({p.ExitCode}). {last} {said[Math.Max(0, said.Length - 600)..]}"); }
-            return Read(await File.ReadAllTextAsync(file, stop), part, level);
+                Directory.CreateDirectory(o); var ask = new { difficulty = Levels[level], temperature, topP = .98, seed = 7, seedMode = "fixed", knobs, nps = level == 0 && part == "guitar" ? 1 : (int?)null, guidanceScale = 2, timingRaw = true };
+                var job = Path.Combine(o, "job.json"); await File.WriteAllTextAsync(job, JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1, jobId = "faceplate", generatorId = name, generatorLabel = maker.GetProperty("label").GetString(), generator = maker, engineVersion = manifest.RootElement.GetProperty("engineVersion").GetString(), audioPath = song, audioSha256 = key, originalAudioSha256 = key,
+                    sourceTransform = new { kind = "original", leadInSilenceSeconds = 0, leadInSilenceMs = 0, key = "lead-in:0", label = "" }, outputDir = o, cacheDir = cache, demucsWorkspace = split, timingWorkspace = beats, title = "Song", metadata = new { title = "Song", artist = "" }, difficulty = Levels[level],
+                    generation = new { generatorId = name, controls = ask, resolved = ask }, hardwareMode = "auto", engine = new { platform = "win32", runtime = maker.GetProperty("runtime"), modelsFolder = Path.Combine(folder, "models"), modelRoots = new[] { Path.Combine(folder, "models") } }, inpaint, createdAt = 0,
+                }), stop);
+                var go = new ProcessStartInfo(Path.Combine(folder, "node.exe"), [Path.Combine(_engine, "bin", "autochart-engine.cjs"), "generate", "--job", job]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder };
+                go.Environment["NODE_PATH"] = Path.Combine(folder, "node_modules"); go.Environment["AUTOCHART_FFMPEG_PATH"] = decoder ?? Environment.ProcessPath; go.Environment.Remove("NODE_OPTIONS"); go.Environment.Remove("ELECTRON_RUN_AS_NODE");
+                using var p = Process.Start(go) ?? throw new InvalidOperationException("The note maker did not start."); try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                using var _ = stop.Register(() => { try { p.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }); var last = ""; var errors = p.StandardError.ReadToEndAsync(CancellationToken.None);
+                while (await p.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line) if (Tell(line, ref last) is { } v) progress(v);
+                await p.WaitForExitAsync(CancellationToken.None); stop.ThrowIfCancellationRequested(); var file = Path.Combine(o, "chart", "notes.chart");
+                if (p.ExitCode != 0 || !File.Exists(file)) { var said = await errors; throw new InvalidOperationException($"The note maker stopped ({p.ExitCode}). {last} {said[Math.Max(0, said.Length - 600)..]}"); }
+                return await File.ReadAllTextAsync(file, stop);
+            }
+            var text = await Make(o, .95, null, v => progress(v * share)); var runs = lead ? Runs(text, level) : []; if (runs.Length == 0) return Read(text, part, level);
+            // Solos are drawn again on their own, this time without chance, and then both drafts and the melody are weighed against each other. The song can be played without that.
+            string? again = null; var tunes = new Solos.Heard?[runs.Length];
+            try
+            {
+                again = await Make(Path.Combine(o, "solo"), 0, new { chartText = text, difficulty = Levels[level], regions = runs.Select(r => new { startTick = r.From, endTick = r.To }), knobs, tries = 1, seed = 7 }, v => progress(share + (1 - share) * v * .9));
+                if (solos?.Ready == true) tunes = await Task.Run(() => { var pcm = new AudioFiles().Stereo(song, 0, stop, out var rate); return runs.Select(r => (Solos.Heard?)solos.Hear(pcm, rate, r.Start - 1, r.End + 1.5, stop)).ToArray(); }, stop);
+            }
+            catch (Exception e) when (e is InvalidOperationException or IOException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException) { Store.Log($"Solo: {e.Message}"); }
+            return Read(text, part, level, again, tunes);
         }
         finally { _one.Release(); }
     }
@@ -134,6 +148,7 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
         {
             using var d = JsonDocument.Parse(line); var e = d.RootElement; var type = e.GetProperty("type").GetString();
             if (type == "error" && e.TryGetProperty("message", out var m)) last = m.GetString() ?? ""; if (type == "stage" && Stages.TryGetValue(e.GetProperty("stage").GetString() ?? "", out var v)) return v;
+            if (type == "inpaint_progress" && e.TryGetProperty("done", out var c) && e.TryGetProperty("total", out var all) && all.GetDouble() > 0) return .55 + .42 * Math.Min(1, c.GetDouble() / all.GetDouble());
             return type == "partial_chart" && e.TryGetProperty("committedBeats", out var a) && e.TryGetProperty("totalBeats", out var b) && b.GetDouble() > 0 ? .55 + .42 * Math.Min(1, a.GetDouble() / b.GetDouble()) : null;
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { return null; }
@@ -142,24 +157,22 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
     // ---- reading what it wrote ----
     [GeneratedRegex(@"\[(\w+)\]\s*\{([^}]*)\}")] private static partial Regex Section();
     /// <summary>Turns a .chart file, which counts in ticks of a beat, into seconds and the game's lanes.</summary>
-    public static Chart.Map Read(string text, string part, int level)
+    public static Chart.Map Read(string text, string part, int level, string? again = null, Solos.Heard?[]? heard = null)
     {
-        var sections = Section().Matches(text).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value); double Num(string s) => double.Parse(s, CultureInfo.InvariantCulture);
-        IEnumerable<(int At, string[] What)> Lines(string name) { if (sections.TryGetValue(name, out var s)) foreach (var l in s.Split('\n')) if (l.Split('=', 2) is [var at, var what] && int.TryParse(at.Trim(), out var t)) yield return (t, what.Trim().Split(' ')); }
-        var res = sections["Song"].Split('\n').Select(l => l.Split('=')).Where(l => l[0].Trim() == "Resolution").Select(l => int.Parse(l[1].Trim())).First();
-        var tempo = new List<(int Tick, double At, double Beat)>(); foreach (var (t, w) in Lines("SyncTrack")) if (w[0] == "B" && Num(w[1]) > 0) { var beat = 60000 / Num(w[1]); tempo.Add((t, tempo.Count == 0 ? 0 : tempo[^1].At + (t - tempo[^1].Tick) * tempo[^1].Beat / res, beat)); }
-        if (tempo.Count == 0) tempo.Add((0, 0, .5)); double Sec(double tick) { int lo = 0, hi = tempo.Count; while (lo + 1 < hi) { var m = lo + hi >> 1; if (tempo[m].Tick <= tick) lo = m; else hi = m; } return tempo[lo].At + (tick - tempo[lo].Tick) * tempo[lo].Beat / res; }
+        var sections = Section().Matches(text).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value); IEnumerable<(int At, string[] What)> Lines(string name) => NoteMaker.Lines(sections, name);
+        var (res, Sec) = Clock(sections);
 
-        var drums = part == "drums"; var made = new SortedDictionary<int, (int Bits, int Marks, int Held)>(); var stars = new List<double>();
-        foreach (var (t, w) in Lines(char.ToUpperInvariant(Levels[level][0]) + Levels[level][1..] + (drums ? "Drums" : part == "bass" ? "DoubleBass" : "Single")))
+        var drums = part == "drums"; var track = Track(part, level); var made = Marks(Lines(track), drums); var stars = new List<double>(); foreach (var (t, w) in Lines(track)) if (w is ["S", "2", var run]) stars.AddRange([Math.Round(Sec(t) - .02, 3), Math.Round(Sec(t + int.Parse(run)) - .02, 3)]);
+        var runs = part == "guitar" ? Runs(text, level) : [];
+        if (level >= 2 && (again != null || heard != null))
         {
-            if (w is ["S", "2", var run]) stars.AddRange([Math.Round(Sec(t) - .02, 3), Math.Round(Sec(t + int.Parse(run)) - .02, 3)]); if (w is not ["N", var kind, var held]) continue;
-            var k = int.Parse(kind); var (bits, marks, h) = made.GetValueOrDefault(t); if (k < 5 || k == 7 && !drums) { bits |= 1 << k; h = Math.Max(h, int.Parse(held)); } else if (k is 5 or 6 or (>= 66 and <= 68)) marks |= 1 << (k > 60 ? k - 66 : k - 2); made[t] = (bits, marks, h);
+            var second = again is null ? null : Marks(NoteMaker.Lines(Section().Matches(again).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value), track), false);
+            for (var i = 0; i < runs.Length; i++) Solos.Shape(made, second, runs[i].From, runs[i].To, res, Sec, level == 3 ? .056 : .085, heard is { } all && i < all.Length ? all[i] : null);
         }
         var at = Thin([.. made.Where(n => n.Value.Bits != 0)], n => Sec(n.Key), n => n.Key % (4 * res) == 0 ? 0 : n.Key % (2 * res) == 0 ? 1 : n.Key % res == 0 ? 2 : n.Key % (res / 2) == 0 ? 3 : 4, level switch { 0 => .5, 1 => .25, _ => 0 }); var o = new List<double>(at.Length * 3); int top = Chart.Lanes[level], was = 0, wasAt = -99999; var frets = drums ? [] : Frets(at, n => n.Key / (2 * res), n => n.Value.Bits, top);
         for (var i = 0; i < at.Length; i++)
         {
-            var (t, (bits, marks, ticks)) = at[i]; int lanes; double held = 0;
+            var (t, (bits, marks, ticks)) = (at[i].Key, at[i].Value); int lanes; double held = 0;
             if (drums) { var kit = bits & 3; for (var l = 2; l < 5; l++) if ((bits >> l & 1) == 1) kit |= (marks >> l - 2 & 1) == 0 ? 4 : l == 2 ? 8 : 16; lanes = Chart.Kit(kit, level); }
             else
             {
@@ -174,7 +187,36 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
         var end = at.Length > 0 ? at[^1].Key + 8 * res : 0; var bars = new HashSet<int>(); var signs = Lines("SyncTrack").Where(l => l.What[0] == "TS").Select(l => (l.At, Top: int.Parse(l.What[1]))).ToList(); if (signs.Count == 0) signs.Add((0, 4));
         for (var i = 0; i < signs.Count; i++) for (var t = signs[i].At; t < (i + 1 < signs.Count ? signs[i + 1].At : end); t += Math.Max(1, signs[i].Top) * res) bars.Add((int)Math.Round((double)t / res));
         var beats = Enumerable.Range(0, end / res).Select(b => Math.Round(Sec(b * res), 3)).ToArray(); var gaps = beats.Zip(beats.Skip(1), (a, b) => b - a).Order().ToArray(); var levels = new double[4][]; levels[level] = [.. o];
-        return new(Math.Round(60 / (gaps.Length > 0 ? gaps[gaps.Length / 2] : .5), 1), beats, bars.Count > 0 ? bars.Min() : 0, levels!) { Bars = [.. bars.Where(b => b < beats.Length).Order()], Stars = [.. stars], Made = true };
+        return new(Math.Round(60 / (gaps.Length > 0 ? gaps[gaps.Length / 2] : .5), 1), beats, bars.Count > 0 ? bars.Min() : 0, levels!) { Bars = [.. bars.Where(b => b < beats.Length).Order()], Stars = [.. stars], Solos = [.. runs.SelectMany(r => new[] { Math.Round(r.Start, 3), Math.Round(r.End, 3) })], Made = true };
+    }
+    static string Track(string part, int level) => char.ToUpperInvariant(Levels[level][0]) + Levels[level][1..] + (part == "drums" ? "Drums" : part == "bass" ? "DoubleBass" : "Single");
+    static IEnumerable<(int At, string[] What)> Lines(Dictionary<string, string> sections, string name) { if (sections.TryGetValue(name, out var s)) foreach (var l in s.Split('\n')) if (l.Split('=', 2) is [var at, var what] && int.TryParse(at.Trim(), out var t)) yield return (t, what.Trim().Split(' ')); }
+    static SortedDictionary<int, Solos.Mark> Marks(IEnumerable<(int At, string[] What)> lines, bool drums)
+    {
+        var made = new SortedDictionary<int, Solos.Mark>();
+        foreach (var (t, w) in lines)
+        {
+            if (w is not ["N", var kind, var held]) continue; var k = int.Parse(kind); var (bits, marks, h) = made.GetValueOrDefault(t);
+            if (k < 5 || k == 7 && !drums) { bits |= 1 << k; h = Math.Max(h, int.Parse(held)); } else if (k is 5 or 6 or (>= 66 and <= 68)) marks |= 1 << (k > 60 ? k - 66 : k - 2); made[t] = new(bits, marks, h);
+        }
+        return made;
+    }
+    /// <summary>The solos the networks found, on whole beats and in seconds.</summary>
+    static (int From, int To, double Start, double End)[] Runs(string text, int level)
+    {
+        var sections = Section().Matches(text).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value); var (res, sec) = Clock(sections); var o = new List<(int, int, double, double)>(); var from = -1; var lines = Lines(sections, Track("guitar", level)).ToArray();
+        foreach (var (t, w) in lines)
+            if (w is ["E", var e] && e.Trim('"') is "solo" or "soloend") { if (e.Trim('"') == "solo") from = t / res * res; else if (from >= 0) { var to = (t + res - 1) / res * res; if (lines.Count(l => l.At >= from && l.At < to && l.What[0] == "N") >= 8) o.Add((from, to, sec(from), sec(to))); from = -1; } }
+        return [.. o];
+    }
+    /// <summary>How many ticks make a beat, and what turns a tick into seconds.</summary>
+    static (int Res, Func<double, double> Sec) Clock(Dictionary<string, string> sections)
+    {
+        double Num(string s) => double.Parse(s, CultureInfo.InvariantCulture); IEnumerable<(int At, string[] What)> Lines(string name) => NoteMaker.Lines(sections, name);
+        var res = sections["Song"].Split('\n').Select(l => l.Split('=')).Where(l => l[0].Trim() == "Resolution").Select(l => int.Parse(l[1].Trim())).First();
+        var tempo = new List<(int Tick, double At, double Beat)>(); foreach (var (t, w) in Lines("SyncTrack")) if (w[0] == "B" && Num(w[1]) > 0) { var beat = 60000 / Num(w[1]); tempo.Add((t, tempo.Count == 0 ? 0 : tempo[^1].At + (t - tempo[^1].Tick) * tempo[^1].Beat / res, beat)); }
+        if (tempo.Count == 0) tempo.Add((0, 0, .5)); double Sec(double tick) { int lo = 0, hi = tempo.Count; while (lo + 1 < hi) { var m = lo + hi >> 1; if (tempo[m].Tick <= tick) lo = m; else hi = m; } return tempo[lo].At + (tick - tempo[lo].Tick) * tempo[lo].Beat / res; }
+        return (res, Sec);
     }
 
     /// <summary>
