@@ -73,6 +73,10 @@ Without that download, and always for vocals, Faceplate uses simpler notes of it
 - **Calibrate** measures how late your sound and your screen are: tap along to clicks, then to notes, and check or adjust the two numbers before saving.
 - Guitar controllers are recognised by themselves when Windows sees them as one. Tilt or Back sets off the power, and the whammy bar fills it on held stars. **Set up controller** teaches Faceplate any other kind.
 
+## On the desktop
+
+Under **Visuals → On the desktop**, pick a screen and the visualizer plays behind its icons, with the song and lyrics if you want them. It rests while a window or a game covers that screen, and your wallpaper is back when Faceplate closes.
+
 ## Sculpted themes
 
 The pieces on the frame react to the music, and each theme brings its own visualizer unless **Match the theme** is off in Visuals.
