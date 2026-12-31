@@ -60,6 +60,8 @@ The Lyrics tab follows the song and jumps to any line you click. The current lin
 
 **Game** (or G) turns the song you picked into a five-lane rhythm game. It works with your own files only, because streams cannot be read ahead.
 
+**Play with a friend** lets two players share a room code, pick their instruments and levels and start together. Each PC needs a local copy of the same recording. Apple Music streams won’t work. [Trystero](https://github.com/dmotz/trystero) (MIT) finds the other PC through public relays using the code to encrypt signalling. Your friend and the relay can see your internet address. The PCs compare song hashes and a short loudness outline, then share notes and scores directly over WebRTC. No music files are sent. Some networks block direct connections. If you disconnect during a song, you can finish alone.
+
 The guitar, bass and drum notes come from networks that learned from charts people made by hand. **Built with [Autochart](https://github.com/dvar0/autochart).** They run on your PC after one download of 1.6 GB, offered in the game's menu. The first instrument of a song then takes 15 to 25 seconds on a gaming graphics card (35 or more without one), and the others are quicker. **Remove them** under Output frees the space.
 
 Without that download, and always for vocals, Faceplate uses simpler notes of its own. It takes the song apart, finds the struck notes, the beat and the tune, and gives bars that sound alike the same notes.
