@@ -108,4 +108,27 @@ public class NoteMakerTests
         try { await m.Get("guitar", stop.Token); Assert.Empty(Directory.GetFiles(Path.Combine(root, "data"), "a.onnx", SearchOption.AllDirectories)); Assert.Equal(5000, m.View.Left); }
         finally { Directory.Delete(root, true); }
     }
+
+    [Fact]
+    public void ABlurOfOneNoteIsHalvedAndShortBurstsStay()
+    {
+        // 192 ticks are half a second here, so 12 ticks apart is 32 a second and 30 is 12.8.
+        int Left(int count, int apart) => Notes(NoteMaker.Read(Song("ExpertSingle", string.Join('\n', Enumerable.Range(0, count).Select(i => $"  {i * apart} = N 2 0"))), "guitar", 3), 3).Length;
+        Assert.Equal(20, Left(40, 24)); Assert.Equal(20, Left(40, 30)); Assert.Equal(12, Left(12, 30)); Assert.Equal(7, Left(7, 24)); Assert.Equal(40, Left(40, 48));
+        var walk = Notes(NoteMaker.Read(Song("ExpertSingle", string.Join('\n', Enumerable.Range(0, 40).Select(i => $"  {i * 24} = N {i % 4} 0"))), "guitar", 3), 3); Assert.Equal(40, walk.Length);
+    }
+
+    [Fact]
+    public void EasierLevelsOnlyHoldNotesThatRing()
+    {
+        double[] Held(string track, int level) => [.. Notes(NoteMaker.Read(Song(track, "  0 = N 0 150\n  384 = N 1 230\n  768 = N 2 384\n  1536 = N 1 0"), "guitar", level), level).Select(n => n.Held)];
+        Assert.Equal([0, 0, 1, 0], Held("EasySingle", 0)); Assert.Equal([0, .6, 1, 0], Held("MediumSingle", 1)); Assert.Equal([.39, .6, 1, 0], Held("ExpertSingle", 3));
+    }
+
+    [Fact]
+    public void MediumHasItsChordsWhereExpertHasThem()
+    {
+        var expert = Song("ExpertSingle", "  0 = N 0 0\n  0 = N 1 0\n  384 = N 3 0\n  768 = N 1 0\n  768 = N 4 0"); var medium = Song("MediumSingle", "  0 = N 3 0\n  384 = N 1 0\n  384 = N 2 0\n  768 = N 1 0\n  1536 = N 0 0\n  1536 = N 1 0");
+        Assert.Equal([12, 2, 10, 3], Notes(NoteMaker.Read(medium, "guitar", 1, expert: expert), 1).Select(n => n.Lanes & 31)); Assert.Equal([8, 6, 2, 3], Notes(NoteMaker.Read(medium, "guitar", 1), 1).Select(n => n.Lanes & 31));
+    }
 }

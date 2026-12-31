@@ -107,17 +107,20 @@ sealed class Ear
     public int Fill(SortedDictionary<int, Solos.Mark> made, int res, Func<double, double> sec, int level)
     {
         var notes = made.Where(n => n.Value.Bits != 0).Select(n => (At: sec(n.Key), End: sec(n.Key + n.Value.Held))).ToArray(); if (notes.Length < 20) return 0; // nothing to go by
-        int Frame(double s) => Math.Clamp((int)(s * _fps), 0, _frames - 4); var usual = Percentile(notes.Select(n => { var c = Frame(n.At); var m = 0f; for (var t = Math.Max(0, c - 2); t < c + 4; t++) m = Math.Max(m, _all[t]); return m; }).ToArray(), 50); var shortest = level switch { 0 => 4, 1 => 2.5, _ => 1.6 }; var added = 0;
+        int Frame(double s) => Math.Clamp((int)(s * _fps), 0, _frames - 4); var usual = Percentile(notes.Select(n => { var c = Frame(n.At); var m = 0f; for (var t = Math.Max(0, c - 2); t < c + 4; t++) m = Math.Max(m, _all[t]); return m; }).ToArray(), 50); var shortest = level switch { 0 => 4, 1 => 2.8, _ => 2 }; var added = 0;
         for (var g = 0; g <= notes.Length; g++)
         {
-            double a = g == 0 ? 0 : notes[g - 1].End, b = g < notes.Length ? notes[g].At : Length - .3; if (b - a < shortest) continue; int i = Frame(a + .15), z = Frame(b - .1); if (z - i < 20) continue;
+            double a = g == 0 ? 0 : notes[g - 1].End, b = g < notes.Length ? notes[g].At : Length - .3; if (b - a < shortest) continue; int i = Frame(a + .15), z = Frame(b - .1);
+            // Silence at either end does not count, such as the end of the song.
+            if (z - i > 20 && _level[i] < _loud - 22) { while (i < z && _level[i] < _loud - 22) i++; a = Math.Max(a, i / _fps - .15); } if (z - i > 20 && _level[z - 1] < _loud - 22) { while (z > i && _level[z - 1] < _loud - 22) z--; b = Math.Min(b, z / _fps + .1); } if (z - i < 20 || b - a < (g == notes.Length ? 8 : shortest)) continue; // people rarely chart what still rings and crackles after the last note
             var there = _level[i..z]; if (Percentile(there, 50) < _loud - 17.5 || there.Count(e => e > _loud - 22) < .7 * there.Length) continue; // no guitar
-            var hits = 0; for (var t = i + 2; t < z - 2; t++) { if (_all[t] <= .5 * usual) continue; var top = true; for (var k = Math.Max(i, t - 4); top && k < Math.Min(z, t + 5); k++) top = _all[k] <= _all[t]; if (top) hits++; } if (hits < 2 * (b - a)) continue; // it only rings
-            // Of all 16ths, the surest ones that leave room for each other, and rather those on the half beats. Closer than eight a second it is mostly guessing.
+            var hits = 0; for (var t = i + 2; t < z - 2; t++) { if (_all[t] <= .5 * usual) continue; var top = true; for (var k = Math.Max(i, t - 4); top && k < Math.Min(z, t + 5); k++) top = _all[k] <= _all[t]; if (top) hits++; } if (hits < (level == 0 ? 1.2 : 2) * (b - a)) continue; // it only rings
+            // Of all 16ths, the surest ones that leave room for each other, and rather those on the half beats. Closer than eight a second it is mostly guessing, and easier levels want fewer.
+            var space = level switch { 0 => .7, 1 => .35, _ => .116 };
             var step = res / 4; var ticks = new List<int>(); for (var t = 0; sec(t) < b - .1; t += step) if (sec(t) > a + (g == 0 ? .02 : .1) && sec(t) * _fps < _frames - 8) ticks.Add(t); if (ticks.Count < 4) continue;
             var at = ticks.Select(t => sec(t)).ToArray(); var p = Starts([.. ticks], at, res); var keep = new List<int>();
-            foreach (var k in Enumerable.Range(0, p.Length).Where(k => p[k] > .37).OrderByDescending(k => p[k] + (ticks[k] / step % 2 == 0 ? .15 : 0))) if (keep.TrueForAll(q => Math.Abs(at[q] - at[k]) >= .116)) keep.Add(k);
-            keep.Sort(); if (keep.Count < Math.Max(4, .8 * (b - a))) continue;
+            foreach (var k in Enumerable.Range(0, p.Length).Where(k => p[k] > .37).OrderByDescending(k => p[k] + (ticks[k] / step % 2 == 0 ? .15 : 0) + (level < 2 && ticks[k] % res == 0 ? .3 : 0))) if (keep.TrueForAll(q => Math.Abs(at[q] - at[k]) >= space)) keep.Add(k);
+            keep.Sort(); if (keep.Count < Math.Max(4, (level == 0 ? .6 : .8) * (b - a))) continue;
             var starts = keep.Select(k => at[k]).ToArray(); var lanes = Lanes(starts, Chart.Lanes[level]);
             for (var k = 0; k < keep.Count; k++)
             {

@@ -37,6 +37,14 @@ public class EarTests
     }
 
     [Fact]
+    public void FillsALongEndingButNotTheLastFewSeconds()
+    {
+        // The chart stops at 20 s. The guitar goes on, and the last 14 seconds are silent.
+        int Added(double plays) { var song = Enumerable.Range(0, (int)(plays * 4)).Select(i => (i * .25, 20 + i / 2 % 4 * 5)); var ear = new Ear(Guitar(song, plays + 14), Quiet(plays + 14), Fps); var made = Chart(0, 40); var n = ear.Fill(made, Res, Sec, 3); Assert.True(Sec(made.Keys.Max()) < plays + .1); return n; }
+        Assert.InRange(Added(32), 40, 50); Assert.Equal(0, Added(24));
+    }
+
+    [Fact]
     public void MovesTheFretWhenTheSoundChanges()
     {
         int[] tune = [0, 0, 1, 1, 2, 2, 1, 1]; var bands = Enumerable.Range(0, 80).Select(i => 18 + tune[i % 8] * 4).ToArray(); var at = bands.Select((_, i) => i * .25).ToArray(); var ear = new Ear(Guitar(at.Zip(bands), 21), Quiet(21), Fps);
