@@ -152,6 +152,21 @@ test('both players ready and pause together, resume once, compare, rematch and p
   assert.ok(peers.every(d => d.track.id === another.id && !d.ready));
 });
 
+test('a longer recording can pause and resume while the friend is already on results', async () => {
+  const { peers, starts, drain } = pair();
+  const [a, b] = peers;
+  await drain();
+  peers.forEach(d => d.markReady()); await drain();
+  peers.forEach(d => d.heard());
+  a.finish(); await drain();
+  b.pause(); b.resume(); await drain();
+  assert.equal(a.phase, 'done');
+  assert.equal(b.phase, 'countdown');
+  assert.equal(starts.at(-1).from, 5.14);
+  b.heard(); b.finish(); await drain();
+  assert.ok(peers.every(d => d.phase === 'done' && d.ended));
+});
+
 test('missing file, different recording, guest fallback and stale notes', async () => {
   const missing = pair({ library: [another] });
   await missing.drain();
@@ -184,4 +199,3 @@ test('version refusal, wrong-role starts, invalid data and drops in every phase 
     assert.ok(d.closed);
   }
 });
-

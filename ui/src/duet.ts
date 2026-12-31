@@ -373,12 +373,16 @@ export class Duet {
     const before = this.phase; this.step('pause');
     if (before === this.phase) return;
     this.pausedBy = remote ? this.friend : 'You';
-    if (!remote) this.send({ k: 'pause', round: this.round });
+    if (!remote && !this.ended) this.send({ k: 'pause', round: this.round });
     this.hooks.pause(); this.update();
   }
   resume() {
     if (this.phase !== 'paused') return;
-    if (this.ended) return this.lose();
+    // One release can have a longer tail. A player already on results cannot resume us.
+    if (this.ended) {
+      this.step('start');
+      return this.hooks.start(performance.now() + 1800, Math.max(0, this.hooks.position()), true);
+    }
     if (this.host) this.schedule();
     else this.send({ k: 'resume', round: this.round });
   }
@@ -392,8 +396,8 @@ export class Duet {
     if (!this.host) { this.send({ k: next ? 'next' : 'rematch', round: this.round }); return; }
     this.step('again'); this.ready = false; this.hooks.lobby();
     const index = this.common?.findIndex(t => t.id === this.track.id) ?? -1;
-    const other = next && this.common?.length && this.common[(index + 1) % this.common.length].id !== this.track.id
-      ? this.common[(index + 1) % this.common.length] : null;
+    const candidate = this.common?.length ? this.common[(index + 1) % this.common.length] : null;
+    const other = next && candidate?.id !== this.track.id ? candidate : null;
     this.select(other || this.track);
     if (next && !other) this.message = 'No other shared songs found.';
   }
@@ -455,7 +459,7 @@ export class Duet {
         return this.close('Could not line up the starts. Try making a new room.');
       this.start(m.at, m.from);
     }
-    if (m.k === 'pause') this.pause(true);
+    if (m.k === 'pause' && !this.ended) this.pause(true);
     if (m.k === 'resume' && this.host) this.resume();
     if ((m.k === 'score' || m.k === 'end') && !this.ended && ['playing', 'paused', 'countdown', 'done'].includes(this.phase)) {
       this.other = m.value; this.ended = m.k === 'end';
@@ -464,4 +468,3 @@ export class Duet {
     this.update();
   }
 }
-

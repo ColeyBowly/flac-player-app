@@ -17,7 +17,7 @@ export function Invite({ open, back }: { open(host: boolean, name: string, code:
     <label>Your name<input maxLength={24} placeholder="Player 1 or Player 2" value={name} onInput={e => setName(e.currentTarget.value)} /></label>
     {bad && <p role="alert">Choose a short display name.</p>}
     <div class="joinRoom"><button class="btn go" disabled={bad} onClick={() => open(true, name.trim(), '')}>Create room</button>
-      <span>or</span><input aria-label="Room code" placeholder="Room code" maxLength={24} value={code} onInput={e => setCode(e.currentTarget.value)} />
+      <span>or</span><input autoComplete="off" spellcheck={false} aria-label="Room code" placeholder="Room code" maxLength={24} value={code} onInput={e => setCode(e.currentTarget.value)} />
       <button class="btn" disabled={bad || !validCode(cleanCode(code))} onClick={() => open(false, name.trim(), cleanCode(code))}>Join room</button></div>
     {privacy}
     <footer><button class="btn" onClick={back}>Back</button>{credit}</footer>
@@ -73,4 +73,3 @@ export function Compare({ room: d, leave }: { room: Duet; leave(): void }) {
       <button class="btn" disabled={!d.ended} onClick={() => d.again(true)}>Next song</button></>}<button class="btn" onClick={leave}>{d.closed ? 'Back to setup' : 'Leave room'}</button></footer>
   </>;
 }
-
