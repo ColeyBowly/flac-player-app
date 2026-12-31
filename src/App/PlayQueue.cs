@@ -22,7 +22,7 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     int Index => _current is { } q ? _items.FindIndex(e => e.Q == q) : -1;
     public bool Uses(int id) => _items.Any(e => e.Id == id);
 
-    public SessionFile Snapshot() => new() { Ids = [.. _items.Select(e => e.Id)], Current = Index, Position = engine.Status.State == PlayState.Stopped ? _resumeAt : engine.Status.PositionSec, Repeat = Repeat, Shuffle = Shuffle };
+    public SessionFile Snapshot() => new() { Ids = [.. _items.Select(e => e.Id)], Current = Index, Position = engine.Status.State == PlayState.Stopped || engine.Status.TrackId == "practice" ? _resumeAt : engine.Status.PositionSec, Repeat = Repeat, Shuffle = Shuffle };
     public void Restore(SessionFile s)
     {
         Add(s.Ids.Where(i => find(i) != null), _items.Count);
@@ -71,6 +71,13 @@ sealed class PlayQueue(IPlayerEngine engine, Func<int, Track?> find)
     }
     /// <summary>Plays something that is not a song in the queue, and leaves the queue as it is.</summary>
     public void PlayAside(string path) { Starting?.Invoke(); _preloaded = null; engine.Play(new("aside", path)); }
+    public void Practice(Track t, PracticeLoop loop)
+    {
+        Starting?.Invoke();
+        _preloaded = null;
+        engine.Play(new("practice", t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak) { Practice = loop });
+    }
+    public void EndPractice() { if (engine.Status.TrackId == "practice") Stop(); }
     static TrackSource Source(Entry e, Track t) => new(e.Q.ToString(), t.Path, t.TrackGain, t.AlbumGain, t.TrackPeak, t.AlbumPeak);
 
     int? Following(bool manual)

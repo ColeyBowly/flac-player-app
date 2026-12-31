@@ -23,6 +23,7 @@ sealed partial class MainForm : Form
     readonly SemaphoreSlim _waveGate = new(2); CancellationTokenSource _closing = new();
     EngineSettings _cfg; VisualFeed? _feed; MediaKeys? _keys; string[] _args; bool _loaded, _mini, _full, _scanning, _scanAgain; Rectangle _normal; bool _wasMax; string _lastStatus = "";
     int _saveIn;
+    readonly Career _career = new();
     readonly Lyrics _lyrics = new(); readonly SpotifyApi _spotifyApi = new(); readonly Voice _voice; readonly Chart _chart; readonly NoteMaker _notes = new(Path.Combine(AppContext.BaseDirectory, "notes"), Path.Combine(Store.Cache, "notes")); readonly Streaming[] _streams; Streaming _stream; bool _streamActive, _localWas; CancellationTokenSource? _voiceFor; CoreWebView2Environment? _env;
 
     public MainForm(string[] args)
@@ -223,6 +224,17 @@ sealed partial class MainForm : Form
                 _ = Task.Run(() => { try { _voice.Find(t, start, (from, v) => Ui(() => { if (!stop.IsCancellationRequested) Send("voice", new { id = t.Id, from, v = Convert.ToBase64String(v) }); }), stop.Token); } catch (OperationCanceledException) { } catch (Exception e) { Store.Log($"Voice: {e.Message}"); } });
                 return "";
             }
+            case "career": return _career.Rows(id => _library[id]).ToArray();
+            case "gameResult": return _career.Record(Find(), a.GetProperty("result").Deserialize<GameResult>(Store.Json)!);
+            case "practice":
+            {
+                var t = Find();
+                var loop = a.GetProperty("loop").Deserialize<PracticeLoop>(Store.Json)!;
+                if (_streamActive || t.Dur > Chart.Longest || loop.End > t.Dur + .001) throw new UserError("Choose a section of a local song.");
+                _queue.Practice(t, loop);
+                return null;
+            }
+            case "endPractice": _queue.EndPractice(); return null;
             case "ticks": _queue.PlayAside(await Task.Run(Chart.Ticks)); return null;
             case "guitar": return Controllers.Guitar();
             case "notesGet": { var first = Str("part"); _ = Task.Run(() => _notes.Get(first, _closing.Token)); return null; }
