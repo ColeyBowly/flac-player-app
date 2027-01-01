@@ -20,11 +20,35 @@ function film(c: G, strength: number) {
 }
 
 /**
+ * Spots the moment a song breaks loose. What followed 20,000 beats in 24 songs showed which changes are the start of something
+ * louder and which are only a loud note: a tenth of a second after a beat the sound is set against the last half second, three seconds and
+ * twelve seconds, in four parts from low to high, and has to stand out more than anything else has lately.
+ */
+const SPANS = [.4, 3, 12], SIGNS = [2.2, .9, 3.4, .1, 4.7, 3.9, 1.1, 4.9, 2.3, 12.6, -3.4, 2.7, .3, -1.2, -4.1], GATHERS = [6.4, 1.1, 6, 6.8], Q = N / 4;
+class Swell {
+  private past = SPANS.map(() => new Float32Array(N)); private was = SPANS.map(() => new Float32Array(N)); private sum = new Float32Array(N); private held = 0; private age = -1; private played = 0; private bar = 2.5; private rest = 16; private loud = 0; private usual = 0; private sway = .05;
+  hear(now: Float32Array, all: number, m: Moment) {
+    const { past, was, sum } = this, { dt } = m; m.drop = false; if (!m.on) { m.rush *= Math.exp(-dt * 2); return; }
+    this.played += dt; this.rest += dt; const low = .9 - clamp((this.rest - 30) / 60) * .8; this.bar = low + (this.bar - low) * Math.exp(-dt * .028);
+    if (m.hit && this.age < 0) { past.forEach((p, i) => was[i].set(p)); sum.fill(0); this.held = 0; this.age = 0; }
+    if (this.age >= 0) { for (let i = 0; i < N; i++) sum[i] += now[i] * dt; this.held += dt; if ((this.age += dt) >= .1) { this.age = -1; const s = this.stands(); if (s > this.bar && this.rest > 16 && this.played > 6) { m.drop = true; this.rest = 0; this.bar = Math.max(2.5, s); } } }
+    past.forEach((p, k) => { const e = 1 - Math.exp(-Math.max(dt / SPANS[k], dt / this.played)); for (let i = 0; i < N; i++) p[i] += (now[i] - p[i]) * e; });
+    // How big the music is right now, next to how loud and how quiet this song has been so far.
+    const to = (sec: number) => 1 - Math.exp(-Math.max(dt / sec, Math.min(.5, dt / this.played))); this.loud += (all - this.loud) * to(1); this.usual += (all - this.usual) * to(60); this.sway += (Math.abs(this.loud - this.usual) - this.sway) * (1 - Math.exp(-dt / 30));
+    m.rush += (clamp(.5 + (this.loud - this.usual) / (this.sway * 4 + .03)) - m.rush) * (1 - Math.exp(-dt * 2.5));
+  }
+  private stands() {
+    const { was, sum, held } = this; let s = -1;
+    for (let k = 0; k < 3; k++) { let off = 0; for (let q = 0; q < 4; q++) { let d = 0; for (let i = q * Q; i < q * Q + Q; i++) { const x = sum[i] / held - was[k][i]; d += x / Q; off += Math.abs(x) / N; } s += d * SIGNS[k * 5 + q]; } s += off * SIGNS[k * 5 + 4]; }
+    for (let q = 0; q < 4; q++) { let d = 0; for (let i = q * Q; i < q * Q + Q; i++) d += (was[0][i] - was[1][i]) / Q; s += d * GATHERS[q]; } return s;
+  }
+}
+/**
  * What a scene gets to see of the music. Loud modern songs sit near the top of every meter all the time, so each part is measured
  * against its own last second or two: how loud it is sets where things rest, and what changes moves them.
  */
 class Listener {
-  m: Moment; private now = new Float32Array(N); private v = new Float32Array(N); private slow = new Float32Array(N); private fast = new Float32Array(N); private usual = new Map<string, number>(); private heard = -1; private flux = .02; private since = 1; private loud = 0; private song = 0; private calm = true; private rest = 6;
+  m: Moment; private now = new Float32Array(N); private v = new Float32Array(N); private slow = new Float32Array(N); private fast = new Float32Array(N); private usual = new Map<string, number>(); private heard = -1; private flux = .02; private since = 1; private swell = new Swell();
   constructor() { const v = this.v; this.m = { t: 0, dt: 0, on: false, bass: 0, mid: 0, treb: 0, voice: 0, left: 0, right: 0, beat: 0, beats: 0, hit: false, rush: 0, drop: false, band: u => { const x = clamp(u) * (N - 1), i = Math.floor(x); return lerp(v[i], v[Math.min(N - 1, i + 1)], x - i); } }; }
   private part(name: string, x: number, swing: number) { const u = this.usual.get(name) ?? x, n = u + (x - u) * (1 - Math.exp(-this.m.dt * .8)); this.usual.set(name, n); return clamp(n * .7 + (x - n) * swing); }
   hear(a: Audio, dt: number, gain: number) {
@@ -41,10 +65,7 @@ class Listener {
     // and a smaller one will do when the last beat was a while ago.
     this.since += dt; const kick = this.heard >= 0 && a.beats !== this.heard, wait = clamp(2.1 - this.since * 1.3, .95, 1.8), jump = more > this.flux * wait + .006; this.heard = a.beats; this.flux += (more - this.flux) * (1 - Math.exp(-dt * 1.5));
     m.hit = m.on && (kick || jump) && this.since > .24; if (m.hit) { m.beats++; m.beat = 1; this.since = 0; } else m.beat *= Math.exp(-dt * 5);
-    // The song's own usual loudness takes a while to learn, so a chorus stands out from its verse even in a loud song.
-    this.loud += (all - this.loud) * (1 - Math.exp(-dt * 2.5)); this.song += (all - this.song) * (1 - Math.exp(-dt / (this.song < .02 ? 1 : 14))); this.rest += dt;
-    const big = m.on ? clamp((this.loud - this.song * .86) / (this.song * .3 + .01)) : 0; m.rush += (big - m.rush) * (1 - Math.exp(-dt * 2.5)); if (m.rush < .38) this.calm = true;
-    m.drop = m.hit && (this.calm && m.rush > .62 && this.rest > 12 || this.rest > 55 && m.rush > .3); if (m.drop) { this.calm = false; this.rest = 0; }
+    this.swell.hear(now, all, m);
     m.bass = this.part('bass', clamp(a.bass), 3); m.mid = this.part('mid', clamp(a.mid), 3.4); m.treb = this.part('treb', clamp(a.treb), 3.4); m.voice = this.part('voice', clamp(a.voice), 3);
     m.left = this.part('left', clamp(a.rmsL * a.lift * 2.4), 2.4); m.right = this.part('right', clamp(a.rmsR * a.lift * 2.4), 2.4); return m;
   }
