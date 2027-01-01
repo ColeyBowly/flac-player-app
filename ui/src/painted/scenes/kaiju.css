@@ -1,0 +1,3 @@
+[data-scene=kaiju]{--page:linear-gradient(#142a40,#09101d);--panelbg:#101d31;--cap:#82e8e0;--capink:#071228;--capedge:#050915;--capr:3px;--main:#ff6583;--mainink:#1c0920;--ribbon:#07152af5;--ribbonink:#ddfffb;--ribbonedge:#ff5675}
+:root[data-scene=kaiju] .words>div{border-radius:2px;box-shadow:5px 5px #03081888,inset 5px 0 #82e8e0,inset -5px 0 #82e8e0}
+[data-scene=kaiju] .words p{font-weight:800}
