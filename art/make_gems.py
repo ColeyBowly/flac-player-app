@@ -53,11 +53,13 @@ def seat(r=1.): lathe([(0, 0), (r, 0), *arc(r, .02, r - .08, .13), (0, .13)], ST
 def cap(z, slur):
     if slur: lathe([(.6, z - .06), *arc(.6, z - .02, .44, z + .1), (.2, z + .13), (0, z + .135)], LIT); return
     lathe([(.56, z - .06), *arc(.56, z - .02, .5, z + .05), (.44, z + .05), (.44, z - .02), (0, z - .02)], BLACK); lathe([(.43, z - .04), *arc(.43, z + .04, .3, z + .15), (.15, z + .175), (0, z + .18)], WHITE)
-def gem(m, slur): seat(); lathe([(.86, .1), (.87, .26), *arc(.87, .28, .66, .44), (.5, .46), (0, .46)], m); cap(.46, slur)
+def gem(m, slur): seat(); lathe([(.88, .1), (.89, .19), *arc(.89, .2, .66, .36), (.5, .38), (0, .38)], m); cap(.38, slur)
 def starred(m, slur): star(1.08, .64, 0, .13, STEEL, .03); star(1.03, .6, .1, .2, CHROME, .04); star(.98, .57, .14, .46, m, .1); M[0] = M[0] @ Matrix.Diagonal((.86, .86, 1, 1)); cap(.46, slur)
 def button(m, glow, down):
-    lathe([(0, -.02), (1.06, -.02), *arc(1.06, .1, .98, .24), *reversed(arc(.84, .12, .92, .24)), (.84, 0)], CHROME if not down else mat('hot', (.9, .92, .95), 1, .12)); lathe([(.86, .02), (.85, .1), *arc(.85, .12, .8, .17), (.68, .17), (.64, .08), (.64, 0)], glow if down else m)
-    z = .06 if down else .3; lathe([(.62, -.02), (.61, z), *arc(.61, z, .52, z + .07), (.46, z + .075), (.42, z + .05), (0, z + .035)], glow if down else STEEL)
+    """A coloured ring around a chrome one. At rest the middle is a dark hollow; held down it fills with light around a white heart."""
+    lathe([(0, -.02), (1.07, -.02), *arc(1.07, .04, 1.0, .12), (.96, .1)], STEEL); lathe([(1.0, .06), *arc(1.0, .1, .9, .25), *reversed(arc(.72, .12, .82, .25)), (.72, .04)], glow if down else m); lathe([(.74, .02), (.73, .14), *arc(.73, .15, .68, .2), *reversed(arc(.57, .08, .63, .2)), (.57, 0)], CHROME)
+    if not down: lathe([(.58, .07), (.5, .02), (.3, 0), (0, 0)], BLACK); return
+    lathe([(.58, .02), (.57, .12), *arc(.57, .12, .42, .26), (0, .28)], glow); lathe([(.34, .24), *arc(.34, .28, .24, .35), (0, .37)], LIT)
 def dull(): g = mat('grey', (.1, .105, .115), 0, .5); seat(); lathe([(.86, .1), (.87, .26), *arc(.87, .28, .66, .44), (0, .46)], g); lathe([(.43, .4), *arc(.43, .5, .3, .6), (0, .63)], mat('grey2', (.25, .26, .27), 0, .5))
 ROWS = 7
 for c, col in enumerate(COLS):
