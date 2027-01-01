@@ -225,10 +225,11 @@ const look: Look = {
   scene:'kaiju', name:'Kaiju Hour', hint:'Harbour lights follow the notes. The creature behind them is charging its beam.', grain:18,
   start(keep) {
     const mouth = new Spring(142,15), stomp = new Spring(75,10), wake = new Spring(18,7);
-    let age = 9, last = 0, blocks: Towers = [];
+    let since = 9, last = 0, blocks: Towers = [];
     return (v,m) => {
       const {t,dt,rush} = m;
-      age = m.drop ? 0 : age+dt;
+      // The whole charge fits in the third of a second after the hit, so the beam goes off with the music.
+      since = m.drop ? 0 : since+dt; const age = since<.34 ? since*4.5 : since+1.19;
       if (m.hit) stomp.v += 6*m.bass+1;
       const beat = stomp.to(0,dt), breath = sin(t*1.48), voice = mouth.to(m.voice,dt), build = wake.to(rush,dt);
       const envelope = (a: number,b: number,c: number,d: number) => smooth((age-a)/(b-a))*(1-smooth((age-c)/(d-c)));

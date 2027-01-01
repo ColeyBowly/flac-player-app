@@ -179,14 +179,15 @@ const look: Look = {
   scene:'whale', name:'Star Whale', hint:'Notes trace constellations on a whale swimming through the northern lights.', grain:16,
   start(keep) {
     const stroke = new Spring(69,9), pressure = new Spring(32,8);
-    let age = 10, phase = 0;
+    let since = 10, phase = 0;
     return (v,m) => {
       const {t,dt,rush} = m;
-      age = m.drop ? 0 : age+dt;
+      // She goes under fast, so that she bursts out while the hit still rings.
+      since = m.drop ? 0 : since+dt; const age = since<.42 ? since*2.2 : since+.504;
       if (m.hit) stroke.v += 8*m.bass+3;
       const kick = stroke.to(0,dt), power = pressure.to(rush,dt);
       phase += dt*(1.03+.68*power+.36*kick);
-      const glow = ease(age/.95)*(1-ease((age-3.48)/2.24));
+      const glow = ease(age/.5)*(1-ease((age-3.48)/2.24));
       const high = 83+v.top*.48, deck = 256+v.top*.08;
       keep.still('sky',() => sky(v,high));
       faint(.085*power+.96*glow,() => at(450+sin(t*.43)*52,high+12*sin(t*.71),() =>
