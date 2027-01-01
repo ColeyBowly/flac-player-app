@@ -1,0 +1,3 @@
+[data-scene=redline]{--page:linear-gradient(#101215,#1a1d20);--panelbg:#23272b;--cap:#bdc6ca;--capink:#10161a;--capedge:#0a0d11;--capr:3px;--main:#ff792e;--mainink:#1e1007;--ribbon:#9e330e;--ribbonink:#fff4dc;--ribbonedge:#ff9952}
+[data-scene=redline] :is(.clock,.title,h2){font-family:Bahnschrift,'Archivo Variable',sans-serif;font-stretch:condensed;font-weight:800}
+:root[data-scene=redline] .words>div{border-radius:2px;box-shadow:inset 0 -3px #661d09,0 3px 6px #0009}
