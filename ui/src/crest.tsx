@@ -7,6 +7,7 @@ import { full, mini, theme } from './state';
 import { game } from './game';
 import { Spring, stages } from './stages';
 import type { Audio } from './vis/audio';
+import { painted } from './theme';
 
 // The song's voice, worked out by the host a stretch at a time. Empty for streams, which cannot be looked at ahead.
 let voiceOf = 0, raw = new Uint8Array(0), jaw: Float32Array | null = null;
@@ -21,7 +22,7 @@ const still = matchMedia('(prefers-reduced-motion:reduce)');
 
 /** The character on top of the frame. The artwork is in layers, with the eyes drawn behind holes in the head, so all of it can move. */
 export function Crest({ audio }: { audio: Audio }) {
-  const box = useRef<HTMLDivElement>(null), scene = theme.value.scene, on = scene && scene !== 'none' && !mini.value && !full.value && !game.value;
+  const box = useRef<HTMLDivElement>(null), scene = theme.value.scene, on = scene && scene !== 'none' && !painted(scene) && !mini.value && !full.value && !game.value;
   const song = scene === 'machine' && on ? current.value?.id ?? 0 : 0;
   useEffect(() => { if (song) { const t = setTimeout(() => follow(song), 400); return () => { clearTimeout(t); follow(0); act('voice', { id: 0, at: 0 }); }; } }, [song]);
   useEffect(() => {

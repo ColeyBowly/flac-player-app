@@ -1,7 +1,10 @@
+import { dress, looks } from './painted';
 export type Finish = 'plain' | 'brushed' | 'grain' | 'wood' | 'gloss';
 export type Digits = 'seg14' | 'seg7' | 'type';
 /** Every set of rendered artwork, with the name it goes by in the settings. */
-export const scenes = [['none', 'None'], ['machine', 'Machine'], ['tabby', 'Tabby'], ['space', 'Space'], ['dash', 'Dash'], ['startup', 'Startup'], ['aquarium', 'Aquarium'], ['arcade', 'Arcade'], ['helmet', 'Helmet'], ['haunted', 'Haunted'], ['lava', 'Lava'], ['cassette', 'Cassette deck'], ['pinball', 'Pinball table'], ['submarine', 'Submarine'], ['jukebox', 'Haunted jukebox'], ['neon', 'Neon city in the rain'], ['wizard', 'Wizard’s desk']] as const;
+export const scenes = [['none', 'None'], ['machine', 'Machine'], ['tabby', 'Tabby'], ['space', 'Space'], ['dash', 'Dash'], ['startup', 'Startup'], ['aquarium', 'Aquarium'], ['arcade', 'Arcade'], ['helmet', 'Helmet'], ['haunted', 'Haunted'], ['lava', 'Lava'], ['cassette', 'Cassette deck'], ['pinball', 'Pinball table'], ['submarine', 'Submarine'], ['jukebox', 'Haunted jukebox'], ['neon', 'Neon city in the rain'], ['wizard', 'Wizard’s desk'], ['requiem', 'Requiem'], ['dumpling', 'Dumpling Club'], ['summit', 'Summit Line'], ['redline', 'Redline'], ['luna', 'Luna Silk'], ['letter', 'Dead Letter'], ['feather', 'Featherweight'], ['bluehour', 'Blue Hour']] as const;
+/** Themes whose display, seek bar and trim are drawn by the code in painted/, and not rendered beforehand. */
+export const painted = (scene?: string) => !!scene && Object.hasOwn(looks, scene);
 export type Scene = typeof scenes[number][0];
 export type Keys = 'raised' | 'flat' | 'pill';
 
@@ -47,6 +50,14 @@ export const presets: Theme[] = [
   t({ id: 'jukebox', name: 'Haunted jukebox', scene: 'jukebox', body: '#281527', glass: '#100719', glow: '#86ffdb', hot: '#ff78b4', digits: 'seg14', keys: 'flat', radius: 13, width: 94 }),
   t({ id: 'neon', name: 'Neon city in the rain', scene: 'neon', body: '#131331', glass: '#07071e', glow: '#64e9ff', hot: '#ff65a4', digits: 'seg7', keys: 'flat', radius: 6, width: 87 }),
   t({ id: 'wizard', name: 'Wizard’s desk', scene: 'wizard', body: '#2e1939', glass: '#110b20', glow: '#e2b8ff', hot: '#ffc470', digits: 'type', keys: 'flat', radius: 11, width: 101 }),
+  t({ id: 'requiem', name: 'Requiem', scene: 'requiem', body: '#191417', glass: '#130e11', glow: '#f1c47b', hot: '#ff6a78', digits: 'type', keys: 'flat', radius: 4, width: 102, bloom: 0.5 }),
+  t({ id: 'dumpling', name: 'Dumpling Club', scene: 'dumpling', body: '#f5ead3', glass: '#8c180f', glow: '#ffecbf', hot: '#ffd778', digits: 'type', keys: 'pill', radius: 18, width: 108, bloom: 0.2 }),
+  t({ id: 'summit', name: 'Summit Line', scene: 'summit', body: '#164047', glass: '#112d38', glow: '#f4e8c9', hot: '#ff8a5c', digits: 'type', keys: 'flat', radius: 7, width: 108, bloom: 0.1 }),
+  t({ id: 'redline', name: 'Redline', scene: 'redline', body: '#16191c', glass: '#111417', glow: '#d5dce0', hot: '#ff793b', digits: 'type', keys: 'flat', radius: 5, width: 90, bloom: 0.3 }),
+  t({ id: 'luna', name: 'Luna Silk', scene: 'luna', body: '#123731', glass: '#0a2826', glow: '#ecc983', hot: '#ffb9ae', digits: 'type', keys: 'pill', radius: 16, width: 104, bloom: 0.4 }),
+  t({ id: 'letter', name: 'Dead Letter', scene: 'letter', body: '#dcd9cd', glass: '#171719', glow: '#f2f0e4', hot: '#e8f544', digits: 'type', keys: 'flat', radius: 0, width: 82, bloom: 0 }),
+  t({ id: 'feather', name: 'Featherweight', scene: 'feather', body: '#181532', glass: '#150f31', glow: '#8ae5fb', hot: '#ffd44a', digits: 'seg7', keys: 'flat', radius: 3, width: 92, bloom: 0.6 }),
+  t({ id: 'bluehour', name: 'Blue Hour', scene: 'bluehour', body: '#0d264a', glass: '#0a1e3f', glow: '#e3f4ff', hot: '#f3cb85', digits: 'type', keys: 'flat', radius: 8, width: 100, bloom: 0.3 }),
   t({ id: 'cover', name: 'Album cover', body: '#4a5058', glass: '#0c1014', glow: '#dfe8f0', hot: '#ffb066', finish: 'grain', keys: 'flat', radius: 8, fromCover: true, digits: 'type' }),
 ];
 
@@ -98,7 +109,7 @@ export function applyTheme(th: Theme) {
   set('--image', th.image ? `url("https://media.faceplate/bg/${encodeURIComponent(th.image)}")` : 'none');
   set('--imageon', String(th.image ? th.imageStrength : 0));
   const d = document.documentElement.dataset;
-  d.scene = th.scene ?? 'none'; d.finish = th.finish; d.keys = th.keys; d.digits = th.digits; d.tone = darkBody ? 'dark' : 'light';
+  d.scene = th.scene ?? 'none'; const own = painted(th.scene); document.documentElement.toggleAttribute('data-painted', own); document.documentElement.toggleAttribute('data-sculpted', !own && d.scene !== 'none'); dress(s, d.scene); d.finish = th.finish; d.keys = th.keys; d.digits = th.digits; d.tone = darkBody ? 'dark' : 'light';
 }
 
 /** Picks theme colours out of album art. */

@@ -127,19 +127,19 @@ select option{background:var(--well);color:var(--ink)}::placeholder{color:var(--
 [data-scene=tabby]{--frame:url(./scenes/tabby/frame.webp);--cr:url(./scenes/tabby/crest.webp);--cap:url(./scenes/tabby/key.webp);--thumb:url(./scenes/tabby/thumb.webp);--bg:url(./scenes/tabby/bg.webp);--capink:#4a1c08}
 [data-scene=space]{--frame:url(./scenes/space/frame.webp);--cr:url(./scenes/space/crest.webp);--cap:url(./scenes/space/key.webp);--thumb:url(./scenes/space/thumb.webp);--bg:url(./scenes/space/bg.webp);--capink:#1a2238}
 [data-scene=dash]{--frame:url(./scenes/dash/frame.webp);--cr:url(./scenes/dash/crest.webp);--cap:url(./scenes/dash/key.webp);--thumb:url(./scenes/dash/thumb.webp);--bg:url(./scenes/dash/bg.webp);--capink:#d3ff9a}
-:root:not([data-scene=none]) .finish::after{background:var(--bg) center/cover;opacity:1;mix-blend-mode:normal}
-:root:not([data-scene=none]) .bezel{margin:26px -8px 0;border:38px solid transparent;border-image:var(--frame) 128 round;filter:drop-shadow(0 4px 9px #0009)}
-:root:not([data-scene=none]) .glass{border-radius:0;box-shadow:none;margin:-1px}
-:root:not([data-scene=none]) :is(.library,.side){border:18px solid transparent;border-image:var(--frame) 128 round;border-radius:0;background-clip:padding-box;box-shadow:none}
-:root:not([data-scene=none]) .deck,:root:not([data-scene=none]) .seek{background:color-mix(in srgb,var(--body) 84%,transparent);border-radius:max(6px,var(--radius));padding:6px 10px}
-:root:not([data-scene=none]) .seek{margin:8px 0;padding:4px 10px}:root:not([data-scene=none]) .deck{margin-bottom:8px}
-:root:not([data-scene=none]) :is(.name,.source,.wbtns){background:color-mix(in srgb,var(--body) 84%,transparent);border-radius:6px}:root:not([data-scene=none]) .name{padding:3px 10px}
-:root:not([data-scene=none]) :is(.key,.btn:not(.go)){background:none;border:12px solid transparent;border-image:var(--cap) 48 fill stretch;border-radius:8px;box-shadow:none;color:var(--capink)}
-:root:not([data-scene=none]) .btn:not(.go){border-width:9px;padding:0 6px;font-weight:600}:root:not([data-scene=none]) .key{padding:0}:root:not([data-scene=none]) .key svg{margin:-6px}:root:not([data-scene=none]) .key.direct{padding:0 3px;font-weight:600}
-:root:not([data-scene=none]) :is(.key,.btn):active{filter:brightness(.82);transform:translateY(1px)}
-:root:not([data-scene=none]) .key[aria-pressed=true]::after{bottom:-9px;height:4px;background:var(--hot);box-shadow:0 0 0 1.5px var(--glass),0 0 7px var(--hot)}:root:not([data-scene=none]) .key i{right:-7px;top:-7px}
-:root:not([data-scene=none]) input[type=range]{height:28px}:root:not([data-scene=none]) input[type=range]::-webkit-slider-thumb{width:28px;height:28px;margin-top:-11.5px;border-radius:0;background:var(--thumb) center/contain no-repeat;box-shadow:none;filter:drop-shadow(0 1px 2px #0008)}
-:root:not([data-scene=none]) .eq input{width:28px;height:auto}:root:not([data-scene=none]) .eq input[type=range]::-webkit-slider-thumb{width:26px;height:26px;margin:0 0 0 -10.5px}
+:root[data-sculpted] .finish::after{background:var(--bg) center/cover;opacity:1;mix-blend-mode:normal}
+:root[data-sculpted] .bezel{margin:26px -8px 0;border:38px solid transparent;border-image:var(--frame) 128 round;filter:drop-shadow(0 4px 9px #0009)}
+:root[data-sculpted] .glass{border-radius:0;box-shadow:none;margin:-1px}
+:root[data-sculpted] :is(.library,.side){border:18px solid transparent;border-image:var(--frame) 128 round;border-radius:0;background-clip:padding-box;box-shadow:none}
+:root[data-sculpted] .deck,:root[data-sculpted] .seek{background:color-mix(in srgb,var(--body) 84%,transparent);border-radius:max(6px,var(--radius));padding:6px 10px}
+:root[data-sculpted] .seek{margin:8px 0;padding:4px 10px}:root[data-sculpted] .deck{margin-bottom:8px}
+:root[data-sculpted] :is(.name,.source,.wbtns){background:color-mix(in srgb,var(--body) 84%,transparent);border-radius:6px}:root[data-sculpted] .name{padding:3px 10px}
+:root[data-sculpted] :is(.key,.btn:not(.go)){background:none;border:12px solid transparent;border-image:var(--cap) 48 fill stretch;border-radius:8px;box-shadow:none;color:var(--capink)}
+:root[data-sculpted] .btn:not(.go){border-width:9px;padding:0 6px;font-weight:600}:root[data-sculpted] .key{padding:0}:root[data-sculpted] .key svg{margin:-6px}:root[data-sculpted] .key.direct{padding:0 3px;font-weight:600}
+:root[data-sculpted] :is(.key,.btn):active{filter:brightness(.82);transform:translateY(1px)}
+:root[data-sculpted] .key[aria-pressed=true]::after{bottom:-9px;height:4px;background:var(--hot);box-shadow:0 0 0 1.5px var(--glass),0 0 7px var(--hot)}:root[data-sculpted] .key i{right:-7px;top:-7px}
+:root[data-sculpted] input[type=range]{height:28px}:root[data-sculpted] input[type=range]::-webkit-slider-thumb{width:28px;height:28px;margin-top:-11.5px;border-radius:0;background:var(--thumb) center/contain no-repeat;box-shadow:none;filter:drop-shadow(0 1px 2px #0008)}
+:root[data-sculpted] .eq input{width:28px;height:auto}:root[data-sculpted] .eq input[type=range]::-webkit-slider-thumb{width:26px;height:26px;margin:0 0 0 -10.5px}
 [data-scene=space]:root :is(.library,.side){background-color:color-mix(in srgb,var(--well) 80%,transparent)}
 .crest{position:absolute;z-index:4;left:50%;width:420px;height:190px;pointer-events:none;transform:translateX(-50%);top:-98px;filter:drop-shadow(0 5px 6px #0008)}
 .crest .head,.crest u,.crest .head>span{position:absolute;inset:0}.crest u{background:center/100% 100% no-repeat}.crest .head>span{position:absolute;inset:0;background:var(--cr) center/100% 100%}
@@ -154,11 +154,11 @@ select option{background:var(--well);color:var(--ink)}::placeholder{color:var(--
 [data-scene=tabby] .eye b{position:absolute;left:50%;top:50%;width:11px;height:19px;margin:-7px 0 0 -5.500px;border-radius:50%;background:#1a0c04;transform:translate(var(--ex,0),var(--ey,2px));transition:transform .12s}[data-scene=tabby] .eye b::after{content:'';position:absolute;left:2px;top:6px;width:3px;height:4px;border-radius:50%;background:#fff}
 .tail{position:absolute;z-index:4;right:-34px;top:-30px;width:84px;height:168px;background:url(./scenes/tabby/tail.webp) center/contain no-repeat;transform-origin:50% 6%;pointer-events:none;animation:sway 4.500s ease-in-out infinite alternate}@keyframes sway{from{transform:rotate(-5deg)}to{transform:rotate(7deg)}}
 [data-scene=space] .crest{width:336px;height:160px;top:-104px;left:63%;animation:drift 9s ease-in-out infinite alternate}@keyframes drift{from{transform:translate(-50%,-3px) rotate(-3deg)}to{transform:translate(-50%,6px) rotate(4deg)}}
-:root:not([data-scene=none]) .mini .bezel{margin:0;border-width:9px}:root:not([data-scene=none]) .fullscreen .bezel{border:0;margin:0;filter:none}
+:root[data-sculpted] .mini .bezel{margin:0;border-width:9px}:root[data-sculpted] .fullscreen .bezel{border:0;margin:0;filter:none}
 @media(prefers-reduced-motion:reduce){.tail,.crest,.head,.zzz i{animation:none!important}.zzz i{opacity:1}.zzz i+i{left:14px;top:-14px}.zzz i+i+i{left:30px;top:-26px}}
 /* The Spotify tab needs the height, so the display folds down to a strip. */
 .web .glass{grid-template-rows:minmax(0,1fr)}.web .readout{padding:8px 14px;gap:14px;min-height:0}.web .art{height:100%;width:auto;aspect-ratio:1;min-width:0}.web .clock{font-size:26px;margin-bottom:6px}.web .album{display:none}
-:root:not([data-scene=none]) .web .bezel{border-width:22px;margin-top:20px}.web .crest{scale:.58;transform-origin:0 0;margin-top:46px}.web .tail{scale:.6;transform-origin:50% 0}
+:root[data-sculpted] .web .bezel{border-width:22px;margin-top:20px}.web .crest{scale:.58;transform-origin:0 0;margin-top:46px}.web .tail{scale:.6;transform-origin:50% 0}
 /* Add to playlists */
 .add{margin:auto;width:min(520px,calc(100vw - 32px));max-height:min(680px,calc(100vh - 32px));padding:0;border:0;background:var(--well);color:var(--ink);border-radius:min(var(--radius),12px);box-shadow:0 0 0 1px var(--lo),0 18px 60px #000a;overflow:hidden}.add::backdrop{background:#0008}
 .add[open]{display:flex}.add form{display:flex;flex-direction:column;gap:10px;flex:1;min-width:0;min-height:0;padding:18px 0 16px}.add form>:not(.scroll){margin-inline:20px}.add form>input{width:auto}.add h2{font-size:18px;font-weight:680;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}

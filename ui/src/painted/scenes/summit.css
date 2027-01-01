@@ -1,0 +1,3 @@
+[data-scene=summit]{--page:linear-gradient(#10363c,#164047);--panelbg:#10353e;--cap:#f2e6c6;--capink:#102f35;--capedge:#08252a;--capr:4px;--main:#f55b2d;--mainink:#191d1c;--ribbon:#103842;--ribbonink:#fff2d4;--ribbonedge:#ffdaa1}
+[data-scene=summit] :is(.clock,.title,h2){font-family:Bahnschrift,'Archivo Variable',sans-serif}
+:root[data-scene=summit] .words>div{box-shadow:inset 0 -3px #f4deac33,0 4px 6px #06232688}

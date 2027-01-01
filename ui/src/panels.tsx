@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
 import { reporting } from './report';
 import { canDiscord, SERVICES, stream, act, allThemes, artUrl, baseTheme, byId, currentQ, devices, editTheme, engine, fmtTime, folders, kHz, prefs, queue, say, setEngine, setPrefs, setTheme, setVis, side, status, theme, update, notes } from './state';
-import { parseTheme, presets, scenes, type Theme } from './theme';
+import { painted, parseTheme, presets, scenes, type Theme } from './theme';
+import { portrait } from './painted';
 import { Icon } from './icons';
 import { DeskSettings } from './desk';
 import { openMenu, newPlaylist, trackMenu } from './menu';
@@ -75,7 +76,7 @@ function Themes() {
   const add = (t: Theme) => { setTheme(t.id, { custom: [...prefs.value.custom, t] }); say(`Added ${t.name}`); };
   const importIt = async () => { const r = await act('importTheme'); if (!r) return; try {
     if (r.kind === 'skin') add({ ...presets[3], id: 'u' + Date.now().toString(36), name: r.name, body: r.body, glass: r.glass, glow: r.glow, hot: r.hot }); else add(parseTheme(r.text)); } catch (e) { say((e as Error).message, true); } };
-  return <div class="panel scroll"><div class="themes">{allThemes.value.map(t => <button key={t.id} aria-pressed={t.id === b.id} data-art={t.scene} style={{ backgroundColor: t.body, borderRadius: Math.min(12, t.radius) + 'px' }} title={t.name} onClick={() => setTheme(t.id)}><i style={{ background: t.glass, borderRadius: Math.min(6, t.radius / 2) + 'px' }}>{[5, 9, 7, 12, 8, 4].map((h, i) => <b key={i} style={{ height: h + 'px', background: h > 10 ? t.hot : t.glow }} />)}</i><span>{t.name}</span></button>)}</div>
+  return <div class="panel scroll"><div class="themes">{allThemes.value.map(t => <button key={t.id} aria-pressed={t.id === b.id} data-art={t.scene} style={{ backgroundColor: t.body, borderRadius: Math.min(12, t.radius) + 'px', backgroundImage: painted(t.scene) ? portrait(t.scene) : undefined }} title={t.name} onClick={() => setTheme(t.id)}><i style={{ visibility: painted(t.scene) ? 'hidden' : undefined, background: t.glass, borderRadius: Math.min(6, t.radius / 2) + 'px' }}>{[5, 9, 7, 12, 8, 4].map((h, i) => <b key={i} style={{ height: h + 'px', background: h > 10 ? t.hot : t.glow }} />)}</i><span>{t.name}</span></button>)}</div>
     {own && <div class="inline"><input value={b.name} aria-label="Theme name" maxLength={40} onChange={e => editTheme({ name: e.currentTarget.value.trim() || b.name })} /><button class="btn" onClick={() => { setTheme(presets[0].id, { custom: prefs.value.custom.filter(t => t.id !== b.id) }); }}>Delete theme</button></div>}
     {!own && <p class="note">Change anything below to start your own version of {b.name}.</p>}
     <div class="swatches"><Color label="Body" value={th.body} on={body => editTheme({ body, fromCover: false })} /><Color label="Glass" value={th.glass} on={glass => editTheme({ glass, fromCover: false })} /><Color label="Glow" value={th.glow} on={glow => editTheme({ glow, fromCover: false })} /><Color label="Peaks" value={th.hot} on={hot => editTheme({ hot, fromCover: false })} /></div>

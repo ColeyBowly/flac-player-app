@@ -1,0 +1,5 @@
+[data-scene=letter]{--page:#dcd9cd;--panelbg:#f3f0e4;--cap:#222224;--capink:#fffdee;--capedge:#09090a;--capr:0px;--main:#e8f544;--mainink:#111114;--ribbon:#e8f544;--ribbonink:#101011;--ribbonedge:#171719}
+[data-scene=letter] :is(.clock,.title,h2,.words p){font-family:Impact,'Arial Narrow',sans-serif;font-weight:400;letter-spacing:.035em}
+[data-scene=letter] .words>div{border-radius:0;box-shadow:-5px 5px #111114;rotate:-1.4deg}
+[data-scene=letter] .words p{text-transform:uppercase;letter-spacing:.055em}
+[data-scene=letter] .deck{border-radius:0;border-block:2px solid #171719}

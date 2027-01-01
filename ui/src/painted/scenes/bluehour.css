@@ -1,0 +1,3 @@
+﻿[data-scene=bluehour]{--page:linear-gradient(#112e52,#081b37);--panelbg:#122e52;--cap:#d9edff;--capink:#0a2345;--capedge:#081933;--capr:5px;--main:#f3cb85;--mainink:#142444;--ribbon:#0a2142;--ribbonink:#fff3d4;--ribbonedge:#e6b371}
+[data-scene=bluehour] :is(.clock,.title,h2,.words p){font-family:Georgia,serif;font-weight:600}
+:root[data-scene=bluehour] .words>div{border-radius:1px;box-shadow:inset 0 0 0 3px #0a2142,inset 0 0 0 4px #b48e56,0 3px 6px #0006}

@@ -40,6 +40,6 @@
 .crest .train,.crest .marble,.crest .hand,.crest .batl,.crest .batr,.crest .quill{filter:drop-shadow(0 2px 2px #0007)}
 .panel .themes{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
 .themes button[data-art]:not([data-art=none]) span{white-space:normal;text-wrap:balance;overflow-wrap:anywhere}
-:root:not([data-scene=none]) .mini .deck{margin-bottom:0;padding-block:4px}
-:root:not([data-scene=none]) .mini .seek{margin:5px 0}
-:root:not([data-scene=none]) .mini .readout{padding-block:4px}
+:root[data-sculpted] .mini .deck{margin-bottom:0;padding-block:4px}
+:root[data-sculpted] .mini .seek{margin:5px 0}
+:root[data-sculpted] .mini .readout{padding-block:4px}
