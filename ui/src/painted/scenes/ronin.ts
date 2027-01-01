@@ -253,7 +253,7 @@ function spill() {
 }
 // Cut a single rendered frame, so both banks of grass and every petal match as it closes.
 function split(keep:Kept, copy:CanvasRenderingContext2D, v:View, age:number, cy:number) {
-  const gap=ease(age/.53)*(1-ease((age-2.41)/1.46)), flood=ease((age-.25)/1.28)*(1-ease((age-1.84)/1.55));
+  const gap=ease(age/.53)*(1-ease((age-2.41)/1.46)), flood=.6*ease((age-.1)/.7)*(1-ease((age-1.3)/1.5));
   const w=v.w,h=v.h, d=gap*(22+h*.047), slide=gap*(43+w*.033), slope=-.34;
   if(gap>0) {
     const c=copy.canvas;
@@ -304,7 +304,8 @@ const look:Look={
       const {dt,rush}=m;
       if(m.drop&&age>4.68) age=0;
       if(m.hit&&age>4.68) {action=(action+1)%5;beat=0;}
-      const cut=age-.51, still=age<.49, big=age<4.56, draw=ease(cut/.115)*(1-ease((cut-2.06)/1.75));
+      // One held breath, then the cut lands with the music.
+      const cut=age-.13, still=age<.11, big=age<4.2, draw=ease(cut/.115)*(1-ease((cut-2.06)/1.75));
       const wind=gust.to(.15+.53*rush+.29*m.mid+.41*m.beat,still?0:dt);
       t+=dt*(still ? .04:.32+wind+draw*.8);
       const k=min(1.42,v.h/334), hip=max(316-128*k,184+v.top*.41), cy=hip-37*k, pan=sin(t*.48)*5;

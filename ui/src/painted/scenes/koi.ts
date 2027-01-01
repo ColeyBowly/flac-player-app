@@ -327,12 +327,14 @@ function trim(w:number){
 const look:Look={
   scene:'koi',name:'Dragon Gate',hint:'A carp climbs the waterfall, leaps the gate and takes to the sky.',grain:15,
   start(keep) {
-    let age=10,swim=0,flow=0;
+    let since=10,swim=0,flow=0;
     const thrust=new Spring(103,11), strength=new Spring(58,11), streams=Array.from({length:35},()=>new Spring(140,16));
     const halo=()=>keep.piece('gold',-100,-100,200,200,glow);
     return (v,m)=>{
       const {rush,dt,t}=m;
-      if(m.drop&&age>5.75)age=0;
+      if(m.drop&&since>5.2)since=0;
+      // Up the falls and through the gate in well under a second, so the dragon arrives with the music.
+      const age=since<.4?since*2.6:since+.64;
       if(m.hit) thrust.v+=10;
       const beat=thrust.to(0,dt), power=strength.to(.55*rush+.45*m.bass,dt);
       const leap=ease((age-.13)/.61)*(1-ease((age-4.45)/.85)), transform=ease((age-.72)/.57)*(1-ease((age-4.18)/1.14));
@@ -408,7 +410,7 @@ const look:Look={
       for(let i=-Math.ceil(v.w/205);i<=Math.ceil(v.w/205);i++){
         at(450+i*107+18*sin(t+i),322+7*sin(i*5+flow*2)-beat*9,()=>keep.piece('foam',-80,-60,160,104,billow),0,1.21,.87+.23*sin(i+flow*2)+.21*power);
       }
-      age+=dt;
+      since+=dt;
     };
   },
   seek({w,h,at:pos,hover,wave,t}){
