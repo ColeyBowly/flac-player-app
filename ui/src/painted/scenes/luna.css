@@ -1,0 +1,3 @@
+[data-scene=luna]{--page:radial-gradient(ellipse at 50% 5%,#24544a,#0c2a27 82%);--panelbg:#143e36;--cap:#f3cc84;--capink:#142f28;--capedge:#693e21;--capr:14px;--main:#ffb5a2;--mainink:#41231e;--ribbon:#10372f;--ribbonink:#fff0cc;--ribbonedge:#dfb978}
+[data-scene=luna] :is(.clock,.title,h2,.words p){font-family:Georgia,serif;font-weight:bold}
+[data-scene=luna] .words>div{border-radius:22px;box-shadow:inset 0 0 0 3px #10372f,inset 0 0 0 4px #dfb97855,0 4px 8px #0006}
