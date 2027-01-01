@@ -169,7 +169,8 @@ export function Game({ audio }: { audio: Audio }) {
     room.current?.finish(); go('done'); };
 
   useEffect(() => {
-    const neck = m.neck = new Neck(canvas.current!), showStage = new Stage(stage.current!); let raf = 0; m.last = performance.now();
+    let neck: Neck; try { neck = m.neck = new Neck(canvas.current!); } catch (e) { say((e as Error).message, true); closeGame(); return; }
+    const showStage = new Stage(stage.current!); let raf = 0; m.last = performance.now();
     const heard = (stamp: number) => m.now + Math.max(-.05, Math.min(.05, (stamp - m.last) / 1000)) - prefs.value.game.shift / 1000;
     const laneOf = (i: number) => { const n = m.round?.lanes ?? 5; return i >= 0 && i < n && prefs.value.game.lefty ? n - 1 - i : i; };
     const press = (l: number, stamp: number) => { if (m.phase === 'play' && !m.auto && m.wait <= 0) m.round!.press(l, heard(stamp)); else if (m.round && m.phase === 'play' && !m.auto) m.round.held[l] = true; };
@@ -256,7 +257,7 @@ export function Game({ audio }: { audio: Audio }) {
     const up = (e: KeyboardEvent) => { const l = laneOf(prefs.value.game.keys.indexOf(e.key.length === 1 ? e.key.toLowerCase() : e.key)); if (l >= 0) release(l, e.timeStamp); };
     const away = () => { m.round?.held.fill(false); if (!m.auto) pause(); };
     raf = requestAnimationFrame(frame); addEventListener('keydown', down, true); addEventListener('keyup', up, true); addEventListener('blur', away);
-    return () => { m.crowd?.stop(); room.current?.close(); activeRound = null; cancelAnimationFrame(raf); removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); removeEventListener('blur', away); if (room.current && m.phase === 'play') act('stop'); else if (m.practice) act('endPractice'); else if (m.phase === 'play' && m.asked && live.playing) act('toggle'); else if (m.phase === 'tune') act('stop'); };
+    return () => { neck.end(); m.crowd?.stop(); room.current?.close(); activeRound = null; cancelAnimationFrame(raf); removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); removeEventListener('blur', away); if (room.current && m.phase === 'play') act('stop'); else if (m.practice) act('endPractice'); else if (m.phase === 'play' && m.asked && live.playing) act('toggle'); else if (m.phase === 'tune') act('stop'); };
   }, []);
 
   const best = personal(o.level), r = m.round, n = LANES[o.level], song = <header>{artUrl(t) && <img src={artUrl(t, 'l')} alt="" />}<div><h2>{t.title}</h2><p>{t.artist}</p></div>{phase === 'menu' && <button class="btn" onClick={() => go('career')}>Career · {total} ★</button>}</header>;

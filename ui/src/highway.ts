@@ -1,6 +1,7 @@
 // The rhythm game's rules and its picture: notes coming down a neck towards five targets.
 import gems from './scenes/gems.webp';
 import { css } from './vis/types';
+import { ink, Paint } from './paint';
 import { mix, type Palette, type RGB } from './theme';
 
 /** bars: which beats start a bar, if known. stars: runs of power notes as start, end pairs in seconds. solos: guitar solos, the same way. made: written by the networks, for one level. */
@@ -132,7 +133,7 @@ export class Round {
 
 const LINE = .86;
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; c: RGB }
-const sprite = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!); return c; };
+const sprite = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d', { willReadFrequently: true })!); return c; };
 /** The notes and fret buttons, rendered by art/make_gems.py: five colours across, one kind to a row, each cell 2.4 by 2 of a note's radius. */
 const sheet = new Image(); sheet.src = gems; const CELL = 320, CELLH = 1867 / 7, KIND = { gem: 0, slur: 1, star: 2, starSlur: 3, up: 4, down: 5, dull: 6 };
 /** The face of the neck: dark wood in the theme's colour, with grain that runs along it and joins up end to end. */
@@ -155,7 +156,7 @@ const flameShape = () => { if (shape) return shape; const o = shape = new Float3
       const wide = .78 * (1 - h) ** .62 * (.55 + .45 * Math.min(1, h * 7)), v = (1 - Math.abs(x + (n - .5) * 1.1 * h) / Math.max(.01, wide)) * (1.15 - h * .75) + (n - .5) * .9 * h - tear * (.35 + n * .95); o[(k * FH + j) * FW + i] = Math.max(0, Math.min(1, v)) * Math.min(1, (1 - Math.abs(x)) * 6); } }
   return o; };
 const fire = (c: RGB, cold = false) => sprite(FW * FRAMES, FH, g => { const f = flameShape(), im = g.createImageData(FW * FRAMES, FH), low: RGB = cold ? [20, 70, 255] : mix([255, 60, 8], c, .45), mid: RGB = cold ? [60, 180, 255] : [255, 138, 24], high: RGB = cold ? [190, 240, 255] : [255, 226, 128];
-  for (let k = 0; k < FRAMES; k++) for (let j = 0; j < FH; j++) for (let i = 0; i < FW; i++) { const v = f[(k * FH + j) * FW + i]; if (v <= 0) continue; const q = v < .3 ? mix(low, mid, v / .3) : v < .62 ? mix(mid, high, (v - .3) / .32) : mix(high, [255, 255, 255], (v - .62) / .38), o = (j * FW * FRAMES + k * FW + i) * 4; im.data[o] = q[0]; im.data[o + 1] = q[1]; im.data[o + 2] = q[2]; im.data[o + 3] = Math.min(1, v * 3.6) * 255; }
+  for (let k = 0; k < FRAMES; k++) for (let j = 0; j < FH; j++) for (let i = 0; i < FW; i++) { const v = f[(k * FH + j) * FW + i]; if (v <= 0) continue; const q = v < .3 ? mix(low, mid, v / .3) : v < .62 ? mix(mid, high, (v - .3) / .32) : mix(high, [255, 255, 255], (v - .62) / .38), o = (j * FW * FRAMES + k * FW + i) * 4; im.data[o] = q[0]; im.data[o + 1] = q[1]; im.data[o + 2] = q[2]; im.data[o + 3] = Math.min(1, v * 3.6) * Math.min(1, (FH - j) / 22) * 255; }
   g.putImageData(im, 0, 0); });
 
 const surfaces: RGB[] = [[0, 0, 0], [13, 38, 51], [54, 19, 44], [25, 43, 70], [32, 17, 55]];
@@ -175,30 +176,46 @@ function surface(style: number, dark: RGB, light: RGB) {
   });
 }
 
+/** One sheet with everything that glows, and the faces of the note styles you can earn: fire in six rows, glows beside it, then the faces. */
+const FACE = 128, ROW = FH * 6, effects = (style: number) => sprite(FW * FRAMES + FACE, ROW + FACE, g => {
+  [...COLORS, POWER].forEach((c, i) => { g.drawImage(fire(c, i === 5), 0, i * FH); g.drawImage(glow(c), FW * FRAMES, i * FACE); });
+  if (style) COLORS.forEach((c, i) => {
+    g.save(); g.translate((i + .5) * FACE, ROW + FACE / 2); g.scale(FACE / 2.6, FACE / 2.6); g.beginPath();
+    if (style === 1) g.ellipse(0, 0, 1.11, .86, 0, 0, Math.PI * 2);
+    if (style === 2) g.roundRect(-1.04, -.76, 2.08, 1.52, .18);
+    if (style === 3) { g.moveTo(0, -.99); g.lineTo(1.2, 0); g.lineTo(0, .99); g.lineTo(-1.2, 0); g.closePath(); }
+    if (style === 4) { g.moveTo(-.66, -.76); g.lineTo(1.2, -.76); g.lineTo(.66, .76); g.lineTo(-1.2, .76); g.closePath(); }
+    g.fillStyle = style === 1 ? '#0b0d15' : css(c); g.fill(); g.lineWidth = .09; g.strokeStyle = css(mix(c, [255, 255, 255], .46)); g.stroke(); g.restore();
+  });
+});
+const GEMS = 0, LIGHTS = 1, WOOD = 2, WORDS = 3, SLOT = [320, 96] as const, TYPE = 60, BLACK: RGB = [0, 0, 0], WHITE: RGB = [255, 255, 255], GREY: RGB = [90, 94, 100];
+const RAIL = [[0, .15, ink([23, 25, 28])], [.035, .12, ink([125, 132, 139])], [.05, .085, ink([228, 232, 235])]] as const, calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** Light that is added to what is behind it. */
+const glare = (c: RGB, a: number): ReturnType<typeof ink> => { const i = ink(c, a); i[3] = 0; return i; };
+
 export class Neck {
   gem = 0; road = 0;
   /** What a battle does to the neck. */
   trouble = { shake: false, dark: false };
-  private accent(l: number, x: number, y: number, z: number) {
-    const g = this.g;
-    g.save(); g.translate(x, y - .16 * z * this.squash); g.scale(z, z * this.squash);
-    g.beginPath();
-    if (this.gem === 1) g.ellipse(0, 0, 1.11, .86, 0, 0, Math.PI * 2);
-    if (this.gem === 2) g.roundRect(-1.04, -.76, 2.08, 1.52, .18);
-    if (this.gem === 3) { g.moveTo(0, -.99); g.lineTo(1.2, 0); g.lineTo(0, .99); g.lineTo(-1.2, 0); g.closePath(); }
-    if (this.gem === 4) { g.moveTo(-.66, -.76); g.lineTo(1.2, -.76); g.lineTo(.66, .76); g.lineTo(-1.2, .76); g.closePath(); }
-    g.fillStyle = this.gem === 1 ? '#0b0d15' : css(COLORS[l]); g.fill(); g.lineWidth = .09;
-    g.strokeStyle = css(mix(COLORS[l], [255, 255, 255], .46)); g.stroke(); g.restore();
-  }
-  private g; private face: HTMLCanvasElement | null = null; private faceOf = ''; private flip = false; private glows = COLORS.map(glow); private halo = glow(POWER); private fires = COLORS.map(c => fire(c)); private blue = fire(POWER, true); private flames: { lane: number; age: number; size: number; flip: number }[] = []; private burst = 0;
+  private g; private faceOf = ''; private style = -1; private ready = false; private flip = false; private flames: { lane: number; age: number; size: number; flip: number }[] = []; private burst = 0;
   private sparks: Spark[] = []; private flash = [0, 0, 0, 0, 0]; private shake = 0; private wave = 0; private W = 0; private H = 0; private pop = 0;
-  constructor(private c: HTMLCanvasElement) { this.g = c.getContext('2d')!; }
+  private words = new Map<string, [number, number]>(); private page = sprite(SLOT[0] * 4, SLOT[1] * 8, () => {}); private fresh = false;
+  constructor(c: HTMLCanvasElement) { this.g = new Paint(c, () => { this.ready = false; this.style = -1; this.faceOf = ''; this.fresh = true; }); this.g.build(); }
+  /** Writes something centred on x, y. Every text is written out once and then reused. */
+  private say(text: string, x: number, y: number, size: number, fill: string, edge = 0, alpha = 1, widest = 1e9) {
+    const key = text + fill + edge; let was = this.words.get(key);
+    if (!was) { if (this.words.size === 32) this.words.clear(); const at = this.words.size; const g = this.page.getContext('2d')!; g.save(); g.translate((at % 4 + .5) * SLOT[0], (Math.floor(at / 4) + .5) * SLOT[1]); g.clearRect(-SLOT[0] / 2, -SLOT[1] / 2, ...SLOT);
+      g.font = `750 ${TYPE}px 'Archivo Variable',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; if (edge) { g.lineWidth = TYPE * edge; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(text, 0, 0, SLOT[0] - 12); } g.fillStyle = fill; g.fillText(text, 0, 0, SLOT[0] - 12); this.words.set(key, was = [at, Math.min(SLOT[0], g.measureText(text).width)]); g.restore(); this.fresh = true; }
+    const [at, wide] = was, k = size / TYPE, w = SLOT[0] * k * Math.min(1, widest / (wide * k)); this.g.picture(WORDS, at % 4 * SLOT[0], Math.floor(at / 4) * SLOT[1], ...SLOT, x - w / 2, y - SLOT[1] * k / 2, w, SLOT[1] * k, alpha);
+  }
   hit(lane: number, sharp: boolean, lanes: number) {
     if (lane < 0) { this.pop = 1; this.wave = 1; for (let l = 0; l < lanes; l++) this.flames.push({ lane: l, age: 0, size: sharp ? .8 : .6, flip: Math.random() < .5 ? -1 : 1 }); return; }
     this.flash[lane] = 1; this.pop = 1; this.flames.push({ lane, age: 0, size: sharp ? 1 : .72, flip: Math.random() < .5 ? -1 : 1 }); if (this.flames.length > 40) this.flames.shift(); const x = this.x(lane + .5, 0, lanes), y = this.y(0), u = this.H / 900;
     for (let i = 0; i < (sharp ? 14 : 7); i++) { const a = -Math.PI / 2 + (Math.random() - .5) * 1.9, v = (240 + Math.random() * 420) * u; this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: .5 + Math.random() * .35, c: COLORS[lane] }); }
   }
-  clear() { this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.c.width, this.c.height); }
+  clear() { this.g.clear(); }
+  /** Gives the graphics card its memory back. */
+  end() { this.g.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
   drop() { this.shake = 1; }
   power(on: boolean) { this.burst = on ? 1 : .55; }
   // Distance d runs from 0 at the buttons to 1 where notes appear. fall is how fast things shrink with distance: a low camera looks along the neck, a high one down on it.
@@ -208,62 +225,60 @@ export class Neck {
   private aim(height: number) { this.fall = 2.4 * .375 ** height; this.rise = (LINE - .05) * (1 + this.fall) / this.fall; }
   private s(d: number) { return 1 / (1 + Math.max(-.2, d) * this.fall); }
   private y(d: number) { return this.H * (LINE + this.rise * (this.s(d) - 1)); }
-  /** Which distance a height on the screen is at, and how large things are there. */
-  private at(y: number) { const s = 1 + (y / this.H - LINE) / this.rise; return [(1 / s - 1) / this.fall, s] as const; }
   /** How round a circle on the neck looks, against the angle the pieces were rendered from. */
   private get squash() { return this.rise / 1.4; }
   private get half() { return Math.min(this.W * .36, this.H * .43); }
   private x(lane: number, d: number, lanes: number) { return this.W / 2 + ((this.flip ? lanes - lane : lane) / lanes * 2 - 1) * this.half * (lanes / 5) ** .6 * this.s(d); }
   /** Draws one piece standing on the neck. Size is its radius on screen. */
-  private piece(kind: number, colour: number, x: number, y: number, size: number) { if (sheet.complete && sheet.naturalWidth) this.g.drawImage(sheet, colour * CELL, kind * CELLH, CELL, CELLH, x - size * 1.2, y - size * this.squash, size * 2.4, size * 2 * this.squash); }
+  private piece(kind: number, colour: number, x: number, y: number, size: number, alpha = 1) { if (this.ready) this.g.picture(GEMS, colour * CELL, kind * CELLH, CELL, CELLH, x - size * 1.2, y - size * this.squash, size * 2.4, size * 2 * this.squash, alpha); }
   /** An open note: a rounded bar the width of the neck, lit from above like the other pieces. */
-  private open(d: number, z: number, n: number, c: RGB, slur: boolean) {
-    const g = this.g, a = this.x(.06, d, n), b = this.x(n - .06, d, n), x = Math.min(a, b), w = Math.abs(b - a), y = this.y(d), h = z * .5 * this.squash, tall = z * .26, bar = (top: number, high: number, fill: string | CanvasGradient, inset = 0) => { g.fillStyle = fill; g.beginPath(); g.roundRect(x + inset, top, w - inset * 2, high, high / 2); g.fill(); };
-    bar(y - h * .3, h * 1.3, 'rgba(0,0,0,.5)'); bar(y - h / 2, h, css(mix(c, [0, 0, 0], .62))); const f = g.createLinearGradient(0, y - h / 2 - tall, 0, y + h / 2 - tall); f.addColorStop(0, css(mix(c, [255, 255, 255], .5))); f.addColorStop(.35, css(c)); f.addColorStop(1, css(mix(c, [0, 0, 0], .3))); bar(y - h / 2 - tall, h, f); bar(y - h * .28 - tall, h * .3, slur ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.4)', w * .04);
+  private open(d: number, z: number, n: number, c: RGB, slur: boolean, k: number) {
+    const a = this.x(.06, d, n), b = this.x(n - .06, d, n), x = Math.min(a, b), w = Math.abs(b - a), y = this.y(d), h = z * .5 * this.squash, tall = z * .26, g = this.g;
+    g.bar(x, y - h * .3, w, h * 1.3, ink(BLACK, .5 * k)); g.bar(x, y - h / 2, w, h, ink(mix(c, BLACK, .62), k)); g.bar(x, y - h / 2 - tall, w, h, ink(mix(c, WHITE, .5), k), ink(mix(c, BLACK, .3), k), ink(c, k)); g.bar(x + w * .04, y - h * .28 - tall, w * .92, h * .3, ink(WHITE, (slur ? .95 : .4) * k));
   }
-  private strip(a: number, b: number, d0: number, d1: number, lanes: number) { const g = this.g; g.beginPath(); g.moveTo(this.x(a, d0, lanes), this.y(d0)); g.lineTo(this.x(b, d0, lanes), this.y(d0)); g.lineTo(this.x(b, d1, lanes), this.y(d1)); g.lineTo(this.x(a, d1, lanes), this.y(d1)); g.closePath(); }
+  /** Part of the neck between two lanes and two distances, `far` coloured at the far end and `near` at the close one. */
+  private strip(a: number, b: number, d0: number, d1: number, lanes: number, near: ReturnType<typeof ink>, far = near) { this.g.strip(this.x(a, d1, lanes), this.x(b, d1, lanes), this.y(d1), this.x(a, d0, lanes), this.x(b, d0, lanes), this.y(d0), far, near); }
+  private light(i: number, x: number, y: number, w: number, h: number, alpha: number) { this.g.picture(LIGHTS, FW * FRAMES, i * FACE, FACE, FACE, x, y, w, h, alpha, true); }
   draw(t: number, dt: number, r: Round, chart: Chart, ahead: number, p: Palette, beat: number, keys: string[] | null, flip = false, height = .3) {
-    const c = this.c, g = this.g, ratio = Math.min(2, devicePixelRatio || 1), W = Math.max(2, Math.round(c.clientWidth * ratio)), H = Math.max(2, Math.round(c.clientHeight * ratio)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } this.W = W; this.H = H; this.flip = flip; this.aim(height); const round = this.squash;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.imageSmoothingQuality = 'medium'; this.shake *= Math.exp(-dt * 9); if (this.shake > .02) g.translate(Math.sin(t * 90) * this.shake * H * .006, 0); const jolt = this.trouble.shake, dark_ = this.trouble.dark; if (jolt && !matchMedia('(prefers-reduced-motion: reduce)').matches) g.translate(Math.sin(t * 61) * H * .011, Math.sin(t * 47) * H * .006);
-    const n = r.lanes, hot = r.base === 4 || r.burning, dark = p.light ? mix(p.glow, [18, 18, 18], .55) : mix(mix(p.glass, p.glow, .1), [0, 0, 0], .4), glowing: RGB = p.light ? [225, 232, 215] : p.glow, edge: RGB = r.burning ? POWER : hot ? (p.light ? [255, 150, 90] as RGB : p.hot) : glowing, near = -.19, u = H / 900, key = this.road + ':' + dark.join() + glowing.join();
-    if (!this.face || this.faceOf !== key) { this.face = surface(this.road, dark, glowing); this.faceOf = key; }
-    // The neck goes by in thin slices, each the width it has at that distance.
-    const top = Math.max(0, Math.floor(this.y(1))), slice = Math.max(2, Math.round(H / 300)); g.globalAlpha = .97;
-    for (let y = top; y < H; y += slice) { const [d, k] = this.at(y), [d2] = this.at(y + slice), w = this.half * (n / 5) ** .6 * k, v = ((t / ahead + d) * .8 % 1 + 1) % 1 * 1024, h = Math.max(1, (d - d2) * .8 * 1024); g.drawImage(this.face, 0, Math.min(1023 - h, Math.max(0, 1024 - v)), 512, h, W / 2 - w, y, w * 2, slice + .6); }
-    g.globalAlpha = 1;
-    if (hot) { this.strip(0, n, near, 1, n); const f = g.createLinearGradient(0, this.y(1), 0, this.y(near)); f.addColorStop(0, css(edge, .04)); f.addColorStop(1, css(edge, (r.burning ? .3 : .12) + .12 * beat)); g.fillStyle = f; g.fill(); }
-    for (let l = 0; l < n; l++) if (r.held[l] || this.flash[l] > .02) { this.strip(l, l + 1, near, 1, n); const f = g.createLinearGradient(0, this.y(.9), 0, this.y(0)); f.addColorStop(0, css(COLORS[l], 0)); f.addColorStop(1, css(COLORS[l], Math.max(r.held[l] ? .26 : 0, this.flash[l] * .45))); g.fillStyle = f; g.fill(); }
+    const g = this.g; g.begin(); const W = this.W = g.w, H = this.H = g.h; this.flip = flip; this.aim(height); const round = this.squash;
+    this.shake *= Math.exp(-dt * 9); let sx = this.shake > .02 ? Math.sin(t * 90) * this.shake * H * .006 : 0, sy = 0; const jolt = this.trouble.shake, dark_ = this.trouble.dark; if (jolt && !calm.matches) { sx += Math.sin(t * 61) * H * .011; sy += Math.sin(t * 47) * H * .006; }
+    const n = r.lanes, hot = r.base === 4 || r.burning, dark = p.light ? mix(p.glow, [18, 18, 18], .55) : mix(mix(p.glass, p.glow, .1), BLACK, .4), glowing: RGB = p.light ? [225, 232, 215] : p.glow, edge: RGB = r.burning ? POWER : hot ? (p.light ? [255, 150, 90] as RGB : p.hot) : glowing, near = -.19, u = H / 900, key = this.road + ':' + dark.join() + glowing.join();
+    if (this.faceOf !== key) { g.load(WOOD, surface(this.road, dark, glowing)); this.faceOf = key; } if (this.style !== this.gem) { g.load(LIGHTS, effects(this.gem)); this.style = this.gem; } if (!this.ready && sheet.complete && sheet.naturalWidth) { g.load(GEMS, sheet); this.ready = true; }
+    g.road(this.x(flip ? n : 0, 1, n), this.x(flip ? 0 : n, 1, n), this.y(1), this.x(flip ? n : 0, near, n), this.x(flip ? 0 : n, near, n), this.y(near), .97);
+    if (hot) this.strip(0, n, near, 1, n, ink(edge, (r.burning ? .3 : .12) + .12 * beat), ink(edge, .04));
+    for (let l = 0; l < n; l++) if (r.held[l] || this.flash[l] > .02) { const a = ink(COLORS[l], Math.max(r.held[l] ? .26 : 0, this.flash[l] * .45)); this.strip(l, l + 1, near, 0, n, a); this.strip(l, l + 1, 0, .9, n, a, ink(COLORS[l], 0)); }
     // Metal frets on every beat, heavier on the first of a bar, and a string under each lane.
     if (this.barsOf !== chart) { this.barsOf = chart; this.bars = chart.bars ? new Set(chart.bars) : null; } const bars = this.bars;
     let i = 0, hi = chart.beats.length; while (i < hi) { const m = i + hi >> 1; if (chart.beats[m] < t - ahead * .2) i = m + 1; else hi = m; }
-    for (; i < chart.beats.length && chart.beats[i] < t + ahead; i++) { const d = (chart.beats[i] - t) / ahead, bar = bars ? bars.has(i) : (i - chart.bar) % 4 === 0, s = this.s(d); if (d < near) continue; const y = this.y(d), a = this.x(0, d, n), b = this.x(n, d, n), h = (bar ? 9 : 5) * s * u; g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(Math.min(a, b), y + h * .3, Math.abs(b - a), h); const f = g.createLinearGradient(0, y - h / 2, 0, y + h / 2); f.addColorStop(0, bar ? '#e9edf0' : '#9aa0a6'); f.addColorStop(.35, bar ? '#b3b9bf' : '#73787e'); f.addColorStop(1, '#2b2e32'); g.fillStyle = f; g.globalAlpha = bar ? .95 : .7; g.fillRect(Math.min(a, b), y - h / 2, Math.abs(b - a), h); g.globalAlpha = 1; }
-    for (let l = 0; l < n; l++) { const w = .011 * n / 5; this.strip(l + .5 + w * .6, l + .5 + w * 3, near, 1, n); g.fillStyle = 'rgba(0,0,0,.4)'; g.fill(); this.strip(l + .5 - w, l + .5 + w, near, 1, n); g.fillStyle = 'rgba(205,212,218,.55)'; g.fill(); }
+    for (; i < chart.beats.length && chart.beats[i] < t + ahead; i++) { const d = (chart.beats[i] - t) / ahead, bar = bars ? bars.has(i) : (i - chart.bar) % 4 === 0, s = this.s(d); if (d < near) continue; const y = this.y(d), a = this.x(0, d, n), b = this.x(n, d, n), h = (bar ? 9 : 5) * s * u, k = bar ? .95 : .7, x = Math.min(a, b), w = Math.abs(b - a);
+      g.box(x, y + h * .3, w, h, ink(BLACK, .5)); g.box(x, y - h / 2, w, h, ink(bar ? [233, 237, 240] : [154, 160, 166], k), ink([43, 46, 50], k), ink(bar ? [179, 185, 191] : [115, 120, 126], k)); }
+    for (let l = 0; l < n; l++) { const w = .011 * n / 5; this.strip(l + .5 + w * .6, l + .5 + w * 3, near, 1, n, ink(BLACK, .4)); this.strip(l + .5 - w, l + .5 + w, near, 1, n, ink([205, 212, 218], .55)); }
     // Rails: dark metal outside, a bright ridge, and a lit inner edge.
-    for (const side of [0, n]) { const o = side ? 1 : -1, w = n / 5; for (const [a, b, q] of [[0, .15, '#17191c'], [.035, .12, '#7d848b'], [.05, .085, '#e4e8eb']] as const) { this.strip(side + a * o * w, side + b * o * w, near, 1, n); g.fillStyle = q; g.fill(); } this.strip(side - .022 * o * w, side + .03 * o * w, near, 1, n); g.fillStyle = css(mix(edge, [255, 255, 255], .35 * beat), .95); g.fill(); }
+    for (const side of [0, n]) { const o = side ? 1 : -1, w = n / 5; for (const [a, b, q] of RAIL) this.strip(side + a * o * w, side + b * o * w, near, 1, n, q); this.strip(side - .022 * o * w, side + .03 * o * w, near, 1, n, ink(mix(edge, WHITE, .35 * beat), .95)); }
     const lane = Math.abs(this.x(1, 0, n) - this.x(0, 0, n)), size = lane * .47, list = [...r.near(t, ahead)].reverse();
     // Held notes lie on the neck, under everything else.
     for (const q of list) if (q.held) { const on = q.end > 0, d1 = Math.min(1, (q.at + q.held - t) / ahead), d0 = on ? 0 : Math.max(near, (q.at - t) / ahead), over = q.got === q.lanes && !on; if (d1 <= d0 || over) continue;
-      if (q.lanes === OPEN) { this.strip(.12, n - .12, d0, d1, n); g.fillStyle = css(q.gone ? [90, 94, 100] : on ? mix(OPENED, [255, 255, 255], .25 + .25 * beat) : OPENED, on ? .5 : .32); g.fill(); continue; }
-      for (let l = 0; l < n; l++) if (q.lanes >> l & 1) { const col: RGB = q.gone ? [90, 94, 100] : r.glows(q) ? mix(COLORS[l], POWER, .55) : COLORS[l]; this.strip(l + .35, l + .65, d0, d1, n); g.fillStyle = css(mix(col, [0, 0, 0], .6), .95); g.fill(); this.strip(l + .4, l + .6, d0, d1, n); g.fillStyle = css(on ? mix(col, [255, 255, 255], .3 + .3 * beat) : col, .95); g.fill(); this.strip(l + .46, l + .5, d0, d1, n); g.fillStyle = 'rgba(255,255,255,.4)'; g.fill();
+      if (q.lanes === OPEN) { this.strip(.12, n - .12, d0, d1, n, ink(q.gone ? GREY : on ? mix(OPENED, WHITE, .25 + .25 * beat) : OPENED, on ? .5 : .32)); continue; }
+      for (let l = 0; l < n; l++) if (q.lanes >> l & 1) { const col: RGB = q.gone ? GREY : r.glows(q) ? mix(COLORS[l], POWER, .55) : COLORS[l]; this.strip(l + .35, l + .65, d0, d1, n, ink(mix(col, BLACK, .6), .95)); this.strip(l + .4, l + .6, d0, d1, n, ink(on ? mix(col, WHITE, .3 + .3 * beat) : col, .95)); this.strip(l + .46, l + .5, d0, d1, n, ink(WHITE, .4));
         if (on) { this.flash[l] = Math.max(this.flash[l], .55); if (!this.flames.some(f => f.lane === l && f.age < LIFE * .42)) this.flames.push({ lane: l, age: LIFE * .12, size: .62, flip: Math.random() < .5 ? -1 : 1 }); } } }
-    for (let l = 0; l < n; l++) { const x = this.x(l + .5, 0, n), y = this.y(0), press = r.held[l] || this.flash[l] > .4; g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(x, y + size * .12, size * 1.12, size * .84 * round, 0, 0, 6.2832); g.fill(); this.piece(press ? KIND.down : KIND.up, l, x, y, size);
-      if (r.broken[l]) { g.strokeStyle = '#ff4b38'; g.lineWidth = size * .16; g.lineCap = 'round'; for (const k of [-1, 1]) { g.beginPath(); g.moveTo(x - size * .55, y - size * .5 * round * k); g.lineTo(x + size * .55, y + size * .5 * round * k); g.stroke(); } g.font = `780 ${size * .8}px 'Archivo Variable',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = size * .16; g.strokeStyle = '#000c'; g.fillStyle = '#fff'; const taps = 'Tap ' + r.broken[l]; g.strokeText(taps, x, y - size * 1.5); g.fillText(taps, x, y - size * 1.5); }
-      else if (!press && keys) { g.font = `720 ${size * .52}px 'Archivo Variable',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(keys[flip ? n - 1 - l : l], x, y - size * .25 * round, size * .85); } }
-    for (const q of list) { const d = (q.at - t) / ahead; if (d < near || q.got === q.lanes) continue; const s = this.s(d), z = size * s, y = this.y(d), star = r.glows(q); g.globalAlpha = Math.min(1, (1 - d) * 7) * (q.gone ? Math.max(0, 1 + d * 5) : 1) * (jolt && Math.sin(t * 23 + q.at * 40) > .1 ? .3 : 1) * (dark_ ? Math.max(0, Math.min(1, (.4 - d) * 7)) : 1);
-      if (q.lanes === OPEN) this.open(d, z, n, q.gone ? [96, 100, 106] : star ? POWER : OPENED, q.slur);
-      for (let l = 0; l < n; l++) if ((q.lanes & ~q.got) >> l & 1) { const x = this.x(l + .5, d, n), a = g.globalAlpha; g.fillStyle = 'rgba(0,0,0,.5)'; g.beginPath(); g.ellipse(x, y + z * .1, z * (star ? .82 : 1.05), z * (star ? .6 : .78) * round, 0, 0, 6.2832); g.fill();
-        if (!q.gone && star) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = a * (.55 + .45 * beat); g.drawImage(this.halo, x - z * 1.9, y - z * 1.5 * round, z * 3.8, z * 2.9 * round); g.globalAlpha = a; g.globalCompositeOperation = 'source-over'; }
-        if (this.gem && !q.gone && !star) { this.accent(l, x, y, z); this.piece(q.slur ? KIND.slur : KIND.gem, l, x, y, z * .8); }
-        else if (q.gone || r.broken[l]) this.piece(KIND.dull, 0, x, y, z); else this.piece(star ? (q.slur ? KIND.starSlur : KIND.star) : q.slur ? KIND.slur : KIND.gem, l, x, y, z); } g.globalAlpha = 1; }
+    for (let l = 0; l < n; l++) { const x = this.x(l + .5, 0, n), y = this.y(0), press = r.held[l] || this.flash[l] > .4; g.oval(x, y + size * .12, size * 1.12, size * .84 * round, ink(BLACK, .45)); this.piece(press ? KIND.down : KIND.up, l, x, y, size);
+      if (r.broken[l]) { const a = size * .55, h = size * .5 * round, w = size * .1; for (const k of [-1, 1]) g.strip(x - a * k - w, x - a * k + w, y - h, x + a * k - w, x + a * k + w, y + h, ink([255, 75, 56])); this.say('Tap ' + r.broken[l], x, y - size * 1.5, size * .8, '#fff', .16); }
+      else if (!press && keys) this.say(keys[flip ? n - 1 - l : l], x, y - size * .25 * round, size * .52, '#fff', 0, 1, size * .85); }
+    for (const q of list) { const d = (q.at - t) / ahead; if (d < near || q.got === q.lanes) continue; const s = this.s(d), z = size * s, y = this.y(d), star = r.glows(q), a = Math.min(1, (1 - d) * 7) * (q.gone ? Math.max(0, 1 + d * 5) : 1) * (jolt && Math.sin(t * 23 + q.at * 40) > .1 ? .3 : 1) * (dark_ ? Math.max(0, Math.min(1, (.4 - d) * 7)) : 1); if (a <= 0) continue;
+      if (q.lanes === OPEN) this.open(d, z, n, q.gone ? [96, 100, 106] : star ? POWER : OPENED, q.slur, a);
+      for (let l = 0; l < n; l++) if ((q.lanes & ~q.got) >> l & 1) { const x = this.x(l + .5, d, n); g.oval(x, y + z * .1, z * (star ? .82 : 1.05), z * (star ? .6 : .78) * round, ink(BLACK, .5 * a));
+        if (!q.gone && star) this.light(5, x - z * 1.9, y - z * 1.5 * round, z * 3.8, z * 2.9 * round, a * (.55 + .45 * beat));
+        if (this.gem && !q.gone && !star) { const w = z * 2.6, h = w * round; g.picture(LIGHTS, l * FACE, ROW, FACE, FACE, x - w / 2, y - .16 * z * round - h / 2, w, h, a); this.piece(q.slur ? KIND.slur : KIND.gem, l, x, y, z * .8, a); }
+        else if (q.gone || r.broken[l]) this.piece(KIND.dull, 0, x, y, z, a); else this.piece(star ? (q.slur ? KIND.starSlur : KIND.star) : q.slur ? KIND.slur : KIND.gem, l, x, y, z, a); } }
     // Light on top.
-    g.globalCompositeOperation = 'lighter';
-    if ((this.wave *= Math.exp(-dt * 8)) > .02) { this.strip(0, n, -.06, .16, n); const f = g.createLinearGradient(0, this.y(.16), 0, this.y(0)); f.addColorStop(0, css(OPENED, 0)); f.addColorStop(1, css(OPENED, this.wave * .8)); g.fillStyle = f; g.fill(); }
-    for (let l = 0; l < n; l++) if ((this.flash[l] *= Math.exp(-dt * 8)) > .02) { const k = this.flash[l], w = lane * (1.1 + (1 - k) * 1.3); g.globalAlpha = k; g.drawImage(this.glows[l], this.x(l + .5, 0, n) - w / 2, this.y(0) - w * .58, w, w); }
-    for (let k = this.flames.length - 1; k >= 0; k--) { const f = this.flames[k]; if ((f.age += dt) >= LIFE) { this.flames.splice(k, 1); continue; } const w = lane * 1.25 * (.75 + .25 * f.size), h = lane * 1.9 * f.size, x = this.x(f.lane + .5, 0, n), y = this.y(0) + lane * .2, at = Math.min(FRAMES - 1, Math.floor(f.age / LIFE * FRAMES)), im = r.burning ? this.blue : this.fires[f.lane];
-      g.save(); g.translate(x, y); g.scale(f.flip, 1); g.drawImage(im, at * FW, 0, FW, FH, -w / 2, -h, w, h); g.restore(); }
-    if ((this.burst *= Math.exp(-dt * 4)) > .02) { this.strip(0, n, near, 1, n); g.fillStyle = css(POWER, this.burst * .55); g.fill(); }
-    for (let k = this.sparks.length - 1; k >= 0; k--) { const s = this.sparks[k]; if ((s.life -= dt) <= 0) { this.sparks.splice(k, 1); continue; } s.vy += H * 1.5 * dt; s.x += s.vx * dt; s.y += s.vy * dt; g.globalAlpha = Math.min(1, s.life * 3); const z = H * .012; g.drawImage(this.glows[COLORS.indexOf(s.c)], s.x - z, s.y - z, z * 2, z * 2); }
-    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-    this.pop *= Math.exp(-dt * 10); const age = t - r.wordAt; if (age < .5 && age >= -.1) { g.globalAlpha = Math.min(1, (.5 - age) * 5); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `750 ${H * (.036 + .006 * this.pop)}px 'Archivo Variable',sans-serif`; g.fillStyle = r.word === 'Miss' ? '#ff6a5e' : r.word === 'Perfect' ? '#fff' : css(glowing); g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineWidth = H * .007; g.lineJoin = 'round'; const y = H * .965; g.strokeText(r.word, W / 2, y); g.fillText(r.word, W / 2, y); g.globalAlpha = 1; }
+    if ((this.wave *= Math.exp(-dt * 8)) > .02) { const a = glare(OPENED, this.wave * .8); this.strip(0, n, -.06, 0, n, a); this.strip(0, n, 0, .16, n, a, glare(OPENED, 0)); }
+    for (let l = 0; l < n; l++) if ((this.flash[l] *= Math.exp(-dt * 8)) > .02) { const k = this.flash[l], w = lane * (1.1 + (1 - k) * 1.3); this.light(l, this.x(l + .5, 0, n) - w / 2, this.y(0) - w * .58, w, w, k); }
+    for (let k = this.flames.length - 1; k >= 0; k--) { const f = this.flames[k]; if ((f.age += dt) >= LIFE) { this.flames.splice(k, 1); continue; } const w = lane * 1.25 * (.75 + .25 * f.size) * f.flip, h = lane * 1.9 * f.size, x = this.x(f.lane + .5, 0, n), y = this.y(0) + lane * .2, at = Math.min(FRAMES - 1, Math.floor(f.age / LIFE * FRAMES));
+      g.picture(LIGHTS, at * FW + .5, (r.burning ? 5 : f.lane) * FH + .5, FW - 1, FH - 1, x - w / 2, y - h, w, h, 1, true); }
+    if ((this.burst *= Math.exp(-dt * 4)) > .02) this.strip(0, n, near, 1, n, glare(POWER, this.burst * .55));
+    for (let k = this.sparks.length - 1; k >= 0; k--) { const s = this.sparks[k]; if ((s.life -= dt) <= 0) { this.sparks.splice(k, 1); continue; } s.vy += H * 1.5 * dt; s.x += s.vx * dt; s.y += s.vy * dt; const z = H * .012; this.light(COLORS.indexOf(s.c), s.x - z, s.y - z, z * 2, z * 2, Math.min(1, s.life * 3)); }
+    this.pop *= Math.exp(-dt * 10); const age = t - r.wordAt; if (age < .5 && age >= -.1 && r.word) this.say(r.word, W / 2, H * .965, H * (.036 + .006 * this.pop), r.word === 'Miss' ? '#ff6a5e' : r.word === 'Perfect' ? '#fff' : css(glowing), .19, Math.min(1, (.5 - age) * 5));
+    if (this.fresh) { g.load(WORDS, this.page); this.fresh = false; }
+    g.end(sx, sy, [.02, .24], [LINE, this.rise, this.fall, t / ahead % 5]);
   }
 }
