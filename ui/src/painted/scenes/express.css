@@ -1,0 +1,3 @@
+[data-scene=express]{--page:linear-gradient(155deg,#273837,#10181b 42%,#251b16);--panelbg:#101919;--cap:#b3ceb9;--capink:#111b20;--capedge:#061014;--capr:3px;--main:#f79246;--mainink:#20150f;--ribbon:#101f21;--ribbonink:#e1ffe6;--ribbonedge:#dc9b5d}
+:root[data-scene=express] .words>div{border-radius:2px;box-shadow:inset 0 0 0 3px #101f21,inset 0 0 0 4px #48635b,0 5px 10px #000a}
+[data-scene=express] .words p{font-family:Georgia,serif;font-weight:bold}
