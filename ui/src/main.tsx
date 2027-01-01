@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import './scenes.css';
+import './painted/painted.css';
 import { dropFiles, live } from './bridge';
 import { act, desk, step, tab, full, maximized, mini, start, toast, update, prefs, say, setPrefs } from './state';
 import { Icon } from './icons';

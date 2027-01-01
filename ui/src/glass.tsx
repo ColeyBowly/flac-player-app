@@ -7,6 +7,8 @@ import { Audio } from './vis/audio';
 import { visuals } from './vis';
 import type { Vis } from './vis/types';
 import { Crest } from './crest';
+import { looks } from './painted';
+import { onto } from './painted/brush';
 import { Words } from './lyrics';
 import { Game, game, openGame } from './game';
 
@@ -91,7 +93,8 @@ export function Seek() {
   useEffect(() => { setWave(null); if (!t || t.id < 0) return; let live = true; act<number[]>('waveform', { id: t.id }).then(w => { if (live && w) setWave(w); }); return () => { live = false; }; }, [t?.id]);
   useEffect(() => { let raf = 0; const f = () => { raf = requestAnimationFrame(f); const c = ref.current; if (!c || document.hidden) return;
     const d = devicePixelRatio || 1, W = Math.round(c.clientWidth * d), H = Math.round(c.clientHeight * d); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-    const g = c.getContext('2d')!, cs = getComputedStyle(document.documentElement), ink = cs.getPropertyValue('--ink'), hot = cs.getPropertyValue('--hotbody'); g.clearRect(0, 0, W, H);
+    const g = c.getContext('2d')!, look = looks[th.scene]; if (look) { g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H); onto(g, () => look.seek({ w: W / d, h: H / d, at: live.duration > 0 ? Math.min(1, live.position / live.duration) : 0, hover: hover.current, wave, t: performance.now() / 1000 })); return; }
+    const cs = getComputedStyle(document.documentElement), ink = cs.getPropertyValue('--ink'), hot = cs.getPropertyValue('--hotbody'); g.clearRect(0, 0, W, H);
     const dur = live.duration, at = dur > 0 ? live.position / dur : 0, step = 3 * d, n = Math.floor(W / step);
     for (let i = 0; i < n; i++) { const u = i / n; let v = 0.02;
       if (wave) { const a = Math.floor(u * wave.length), b = Math.max(a + 1, Math.floor((i + 1) / n * wave.length)); let m = 0; for (let j = a; j < b; j++) m += wave[j]; v = Math.max(v, (m / (b - a)) ** 1.6); }

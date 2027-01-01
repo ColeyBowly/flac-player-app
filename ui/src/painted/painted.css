@@ -1,0 +1,23 @@
+/* Painted themes. The pictures come from painted/*.ts. Each scene sets the colours below in its own stylesheet. */
+:where(:root[data-painted]){--page:var(--body);--panelbg:var(--well);--cap:var(--key);--capink:var(--ink);--capedge:#0006;--capr:5px;--main:var(--hotbody);--mainink:#fff;--on:var(--hotbody);--ribbon:var(--glass);--ribbonink:var(--glow);--ribbonedge:var(--glow);--fade:150px}
+[data-painted] .finish{background:var(--page)}
+[data-painted] .bezel{margin:6px 0 0;border-radius:calc(var(--radius) + 2px);box-shadow:0 4px 10px #0006}
+[data-painted] .bezel::after{content:'';position:absolute;inset:-4px;border:24px solid transparent;border-image:var(--frame) 72/24px round;pointer-events:none;z-index:3}
+[data-painted] .glass{box-shadow:none}[data-painted] .glass::after{box-shadow:inset 0 0 22px #0008}
+[data-painted] :is(.library,.side){border:5px solid transparent;border-image:var(--panel) 72/24px round;background:var(--panelbg) border-box;border-radius:var(--radius);box-shadow:none}
+[data-painted] .app:not(.fullscreen,.mini) .stage{margin-left:calc(var(--fade)*-.55);-webkit-mask:linear-gradient(90deg,transparent,#000 var(--fade));mask:linear-gradient(90deg,transparent,#000 var(--fade))}
+[data-painted] .app:not(.fullscreen,.mini) .readout{z-index:1;padding-left:22px}
+[data-painted] .art{box-shadow:0 3px 9px #0009}
+[data-painted] :is(.key,.btn:not(.go)){background:linear-gradient(#ffffff3d,#fff0 48%,#0000001f),var(--cap);color:var(--capink);border-radius:var(--capr);box-shadow:inset 0 1px #ffffff70,0 0 0 1px var(--capedge),0 2px 3px #0005}
+[data-painted] .key.main{background:linear-gradient(#ffffff3d,#fff0 48%,#00000024),var(--main);color:var(--mainink)}
+[data-painted] :is(.key,.btn):active{filter:brightness(.86);transform:translateY(1px)}
+[data-painted] .key[aria-pressed=true]::after{bottom:-5px;height:3px;background:var(--on);box-shadow:0 0 0 1px #0006}
+[data-painted] .tabs button[aria-pressed=true]{background:var(--cap);color:var(--capink);border-radius:var(--capr)}
+[data-painted] .deck{background:var(--panelbg);border-radius:max(5px,var(--radius));padding:7px 10px;box-shadow:0 0 0 1px #0003;margin-bottom:9px}
+[data-painted] .seek{margin:11px 0 8px;height:46px;border-radius:4px;box-shadow:0 0 0 1px #fff2,0 2px 6px #0005}[data-painted] .seek canvas{border-radius:inherit}
+[data-painted] input[type=range]{height:30px}[data-painted] input[type=range]::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--hotbody) var(--v,0%),color-mix(in oklab,var(--ink) 30%,transparent) var(--v,0%))}
+[data-painted] input[type=range]::-webkit-slider-thumb{width:30px;height:30px;margin-top:-12.5px;border-radius:0;background:var(--thumb) center/contain no-repeat;box-shadow:none}
+[data-painted] .eq input{width:30px;height:auto}[data-painted] .eq input[type=range]::-webkit-slider-thumb{width:26px;height:26px;margin:0 0 0 -10.5px}
+[data-painted] .words>div{background:var(--ribbon);color:var(--ribbonink);border:2px solid var(--ribbonedge);border-radius:3px;box-shadow:0 4px 8px #0006;padding:5px 26px 7px}[data-painted] .words small{color:inherit;opacity:.75}
+[data-painted] .mini .bezel{margin:0}[data-painted] .mini .deck{margin:0;padding:3px 8px}[data-painted] .mini .seek{height:20px;margin:6px 0}
+[data-painted] .fullscreen .bezel{margin:0;box-shadow:none}[data-painted] .fullscreen .bezel::after{display:none}
