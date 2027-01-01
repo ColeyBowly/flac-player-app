@@ -85,6 +85,10 @@ Without that download, and always for vocals, Faceplate uses simpler notes of it
 
 Under **Visuals → On the desktop**, pick a screen and the visualizer plays behind its icons, with the song and lyrics if you want them. It rests while a window or a game covers that screen, and your wallpaper is back when Faceplate closes.
 
+## Painted themes
+
+Requiem, Dumpling Club, Summit Line, Redline, Luna Silk, Dead Letter, Featherweight and Blue Hour are drawn live in `ui/src/painted` instead of from pictures. Each scene is one file plus its colors, and each display can also be picked on its own in Visuals. With `npm run dev` running, `/looks.html` shows all of them with made-up music.
+
 ## Sculpted themes
 
 The pieces on the frame react to the music, and each theme brings its own visualizer unless **Match the theme** is off in Visuals.

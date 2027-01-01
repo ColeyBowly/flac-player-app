@@ -22,3 +22,4 @@
 [data-painted] .full .words{top:auto;bottom:5vh;translate:none;left:22vw;right:22vw}[data-painted] .full .words>div{font-size:clamp(22px,2.700vw,54px);border-width:3px;padding:.25em 1.1em .35em}
 [data-painted] .mini .bezel{margin:0}[data-painted] .mini .deck{margin:0;padding:3px 8px}[data-painted] .mini .seek{height:20px;margin:6px 0}
 [data-painted] .fullscreen .bezel{margin:0;box-shadow:none}[data-painted] .fullscreen .bezel::after{display:none}
+[data-painted] .web .clock{font-size:21px;line-height:1;margin-bottom:4px}[data-painted] .web .readout{line-height:1.25}

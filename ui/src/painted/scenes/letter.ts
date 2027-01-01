@@ -124,8 +124,8 @@ const look: Look = {
             for (let j = -n; j <= n; j++) {
               const x = j * 27 + s * 6, y = tear(x, s) + 3, u = (j + n) / (2 * n), id = j * 5 + s;
               if (!teeth.has(id)) teeth.set(id, new Spring(1050, 46));
-              const level = teeth.get(id)!.to(m.band(s > 0 ? u : 1 - u), m.dt);
-              const h = 22 + hash(id) * 8 + level * 68;
+              const level = teeth.get(id)!.to(clamp((m.band(s > 0 ? u : 1 - u) - .22) * 1.55), m.dt);
+              const h = 18 + hash(id) * 7 + level * 78;
               at(x, y, () => keep.piece('tooth', -17, -12, 34, 91, tooth), (hash(id + 9) - .5) * .46, 1, -h / 75);
             }
             if (m.hit && loud > .15) for (let j = 0; j < 4; j++) {
