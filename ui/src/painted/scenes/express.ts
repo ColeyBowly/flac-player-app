@@ -319,10 +319,11 @@ const look: Look = {
   scene:'express',name:'Bone Express',hint:'A runaway iron skull screams down the rails and leaps overhead on the chorus.',grain:21,
   start(keep) {
     const spring=new Spring(150,15), mouth=new Spring(205,19), pace=new Spring(23,9);
-    let travel=0, age=10;
+    let travel=0, since=10;
     return (v,m)=>{
-      if(m.drop&&age>5.6) age=0;
-      age+=m.dt;
+      if(m.drop&&since>5.2) since=0;
+      // Flames on the hit, and off the rails half a second later.
+      since+=m.dt; const age=since<.45?since*2:since+.45;
       const ease=(start:number,d:number)=>{const u=clamp((age-start)/d);return u*u*(3-2*u);};
       const blast=ease(.08,.34)-ease(1.3,.7), leap=ease(.72,1.43), rush=pace.to(m.rush,m.dt);
       travel+=m.dt*(.55+5*rush+3*m.bass+1.3*m.mid+blast*4);

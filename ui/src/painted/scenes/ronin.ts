@@ -253,7 +253,7 @@ function spill() {
 }
 // Cut a single rendered frame, so both banks of grass and every petal match as it closes.
 function split(keep:Kept, copy:CanvasRenderingContext2D, v:View, age:number, cy:number) {
-  const gap=ease(age/.53)*(1-ease((age-2.41)/1.46)), flood=.6*ease((age-.1)/.7)*(1-ease((age-1.3)/1.5));
+  const gap=ease(age/.53)*(1-ease((age-2.41)/1.46)), flood=.36*ease((age-.1)/.7)*(1-ease((age-1.3)/1.5));
   const w=v.w,h=v.h, d=gap*(22+h*.047), slide=gap*(43+w*.033), slope=-.34;
   if(gap>0) {
     const c=copy.canvas;

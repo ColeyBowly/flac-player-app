@@ -87,7 +87,7 @@ Under **Visuals → On the desktop**, pick a screen and the visualizer plays beh
 
 ## Painted themes
 
-Requiem, Dumpling Club, Summit Line, Redline, Luna Silk, Dead Letter, Featherweight and Blue Hour are drawn live in `ui/src/painted` instead of from pictures. Each scene is one file plus its colors, and each display can also be picked on its own in Visuals. With `npm run dev` running, `/looks.html` shows all of them with made-up music.
+Requiem, Dumpling Club, Summit Line, Redline, Luna Silk, Dead Letter, Featherweight, Blue Hour, Kaiju Hour, Star Whale, Crimson Ronin, Dragon Gate, Bone Express and Bone Serenade are drawn live in `ui/src/painted` instead of from pictures. Each scene is one file plus its colors, and each display can also be picked on its own in Visuals. With `npm run dev` running, `/looks.html` shows all of them with made-up music.
 
 ## Sculpted themes
 

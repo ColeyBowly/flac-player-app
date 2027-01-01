@@ -377,7 +377,7 @@ const look:Look={
           at(450+s*(153+24*floor(i/2)+sin(a*.6)*13),center-36+floor(i/2)*60+sin(a*.4)*18-12*beat,()=>keep.piece('small',-39,-14,66,31,small),s*(.74+sin(a)*.29),-s*(.58+hash(i)*.27),.77);
         }
       });
-      const x=lerp(493+sin(t*.9)*23+beat*14,441,leap),fy=lerp(189+v.top*.36-power*49+8*sin(swim*.77)-beat*20,y-45,leap);
+      const x=lerp(493+sin(t*.9)*23+beat*14,441,leap),fy=lerp(170+v.top*.36-power*49+8*sin(swim*.77)-beat*20,y-45,leap);
       faint(1-ease((age-.74)/.24)+ease((age-4.64)/.49),()=>{
         at(x,fy,()=>{
           faint(.12+power*.56+m.voice*.22+leap*.3,()=>at(-49,1,halo,0,1.67,1.28),true);
