@@ -23,18 +23,21 @@ export function Stage() {
     const def = visuals.find(v => v.id === id) ?? visuals[0], box = host.current!, c = document.createElement('canvas');
     box.replaceChildren(c);
     let vis: Vis | null = null, raf = 0, last = performance.now(), quiet = 0, dead = false, lastPal: unknown = null, lastOpts: unknown = null;
-    const size = () => { const d = devicePixelRatio || 1, w = Math.max(2, Math.round(box.clientWidth * d)), h = Math.max(2, Math.round(box.clientHeight * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; quiet = 0; } };
+    // Painted scenes are all outlines, which a graphics card that is busy with a game draws very slowly. They get smaller until they keep up.
+    const drawn = !!looks[def.id]; let fine = 1, slow = 0, seen = last, born = last;
+    const size = () => { const d = (devicePixelRatio || 1) * fine, w = Math.max(2, Math.round(box.clientWidth * d)), h = Math.max(2, Math.round(box.clientHeight * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; quiet = 0; born = performance.now(); } };
     const ro = new ResizeObserver(size); ro.observe(box); size();
     Promise.resolve().then(() => def.make(c)).then(v => { if (dead) v.destroy?.(); else { vis = v; nextPreset = () => v.next?.(); } }).catch(e => !dead && say(e.message, true));
     const loop = (t: number) => {
-      raf = requestAnimationFrame(loop);
-      const o = prefs.value.vis, fps = o.fps || (desk ? 60 : 0); if (resting.value || fps && t - last < 1000 / fps - 1.5) return;
+      raf = requestAnimationFrame(loop); const gap = t - seen; seen = t;
+      const o = prefs.value.vis, fps = o.fps || (desk ? 60 : drawn ? 120 : 0); if (resting.value || fps && t - last < 1000 / fps - 1.5) return;
       const dt = Math.min(0.1, (t - last) / 1000); last = t;
       if (!vis || document.hidden) return;
       // Settle and then stop drawing while nothing is playing.
       if (live.playing || lastPal !== pal.value || lastOpts !== o) quiet = 0; else if ((quiet += dt) > 4) return;
       lastPal = pal.value; lastOpts = o;
       audio.update(dt, o.gain);
+      if (drawn && fine > .4 && !game.peek() && t - born > 2000 && (slow = Math.max(0, slow + (gap > 24 ? gap : -gap * 2))) > 900) { fine *= .7; slow = 0; size(); }
       if (game.peek() && box.nextElementSibling?.classList.contains('on')) return; // Opaque game backdrop.
       try { vis.frame(audio, dt, pal.value, o); } catch (e) { vis = null; say(`${def.name} stopped: ${(e as Error).message}`, true); }
     };

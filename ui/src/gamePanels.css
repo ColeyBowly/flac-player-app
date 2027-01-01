@@ -25,4 +25,4 @@
 .adjust{display:grid;grid-template-columns:54px 1fr 64px;align-items:center;gap:12px}.adjust b{text-align:right;font-variant-numeric:tabular-nums}
 .game .practiceTag{left:3vw;translate:none}.game .sheet .new{color:var(--hotbody)}
 .game.on{background:var(--glass)}
-.game>canvas.concert{mask-image:none;pointer-events:none}
+.game>canvas.concert{pointer-events:none}

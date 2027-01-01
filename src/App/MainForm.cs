@@ -79,7 +79,8 @@ sealed partial class MainForm : Form
 
     async Task StartWeb()
     {
-        var env = _env = await CoreWebView2Environment.CreateAsync(null, Store.CacheDir("web"), new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
+        // Edge's new drawing engine (Graphite) is about six times slower at outlines on a graphics card that is busy with a game, and the themes and the stage are all outlines.
+        var env = _env = await CoreWebView2Environment.CreateAsync(null, Store.CacheDir("web"), new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-features=SkiaGraphite"));
         await _web.EnsureCoreWebView2Async(env);
         var v = _web.CoreWebView2; var s = v.Settings;
         s.AreDefaultContextMenusEnabled = s.AreBrowserAcceleratorKeysEnabled = s.IsZoomControlEnabled = s.IsStatusBarEnabled = s.IsPinchZoomEnabled = s.IsSwipeNavigationEnabled = s.IsGeneralAutofillEnabled = false;

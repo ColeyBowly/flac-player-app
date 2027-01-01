@@ -47,26 +47,29 @@ export class Stage {
     if (place) { g.save(); place.front(g, m); g.restore(); }
     this.crowd(m, look, place);
   }
+  /** A head and shoulders for each row, an arm and a dot, drawn once for each stage: smoothing hundreds of outlines on every picture is slow. */
+  private paint(look: typeof PLAIN) {
+    const make = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!; g.lineCap = 'round'; draw(g); return c; }, dot = (g: CanvasRenderingContext2D, x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+    const capsule = (c: string) => make(64, 24, g => { g.strokeStyle = c; g.lineWidth = 20; g.beginPath(); g.moveTo(12, 12); g.lineTo(52, 12); g.stroke(); }), disc = (c: string) => make(48, 48, g => { g.fillStyle = c; dot(g, 24, 24, 23); });
+    this.light = disc('#fff6dc'); this.dolls = look.crowd.body.map((c, row) => { const s = 10.7 + row * 5.3, fill = rgb(c); return { s, arm: capsule(fill), hand: disc(fill), body: make(Math.ceil(s * 3.4) + 4, Math.ceil(s * 4 + 184), g => { const x = g.canvas.width / 2, y = s + 4; g.fillStyle = rgb(look.crowd.rim, .5); dot(g, x, y - 1.8, s); g.fillStyle = g.strokeStyle = fill; dot(g, x, y, s); g.lineWidth = s * 3.4; g.beginPath(); g.moveTo(x, y + s * 2.3); g.lineTo(x, y + 186); g.stroke(); }) }; });
+  }
+  private dolls: { s: number; body: HTMLCanvasElement; arm: HTMLCanvasElement; hand: HTMLCanvasElement }[] = []; private light!: HTMLCanvasElement; private drawn: typeof PLAIN | null = null;
   private crowd(m: Stage['m'], look: typeof PLAIN, place: Venue | null) {
-    const g = this.g, { t, calm, low, beat } = m, lift = this.lift, sway = this.sway, rim = rgb(look.crowd.rim, .5), bodies = look.crowd.body.map(c => rgb(c)), beatTurn = m.count * Math.PI / 2 + (1 - beat) * Math.PI / 2;
-    const line = (x: number, y: number, a: number, z: number) => { g.beginPath(); g.moveTo(x, y); g.lineTo(a, z); g.stroke(); };
-    const dot = (x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
-    g.lineCap = 'round';
+    if (this.drawn !== look) { this.drawn = look; this.paint(look); }
+    const g = this.g, { t, calm, low, beat } = m, lift = this.lift, sway = this.sway, beatTurn = m.count * Math.PI / 2 + (1 - beat) * Math.PI / 2;
     for (let i = 0; i < this.people.length; i++) {
       const { x: home, y, size: s, phase: p, row, nerve } = this.people[i]; if (low && row === 0) continue;
       // An unhappy crowd stands still, and then the first ones leave.
       const left = Math.max(0, Math.min(1, (-m.mood - .3) * 2.2 - nerve * 1.4)); if (left >= 1) continue;
       const bounce = calm ? 0 : lift * (beat * 15 + Math.sin(t * 5 + p) * 8), lean = calm ? 0 : Math.sin(beatTurn / 2) * sway * s * 1.5;
-      const x = home + lean * .5, top = y - bounce + left * 190, body = bodies[row];
-      g.fillStyle = rim; dot(x, top - 1.8, s);
-      g.fillStyle = g.strokeStyle = body;
-      dot(x, top, s); g.lineWidth = s * 3.4; line(x, top + s * 2.3, x, top + 170);
+      const x = home + lean * .5, top = y - bounce + left * 190, doll = this.dolls[row], k = s / doll.s; if (top - s > 720) continue;
+      g.drawImage(doll.body, x - doll.body.width * k / 2, top - (doll.s + 4) * k, doll.body.width * k, doll.body.height * k);
       if (Math.sin(p) > .75 - lift * 1.1 - sway * .5) {
         const wave = calm ? 0 : Math.sin(t * 3 + p) * lift * 18 * (1 - sway) + lean * 2.2;
         for (const sign of [-1, 1]) {
-          const hand = x + sign * s * (1.9 - sway * .5) + wave, high = top - s * (.5 + 2.4 * Math.min(1, lift + sway * .6) + .8 * Math.cos(p * sign + sign));
-          g.lineWidth = s * .6; line(x + sign * s, top + s * 2, hand, high); dot(hand, high, s * .4);
-          if (sign === 1 && row > 0 && Math.cos(p * 3) > .4 - sway * .7) { g.fillStyle = sway > .3 ? '#fff6dc' : '#9cbce1'; g.fillRect(hand - 3.5, high - 11, 7, 12); if (sway > .3 && !low) { g.globalAlpha = .16 * sway; dot(hand, high - 5, s * 1.7); g.globalAlpha = 1; } g.fillStyle = body; }
+          const hand = x + sign * s * (1.9 - sway * .5) + wave, high = top - s * (.5 + 2.4 * Math.min(1, lift + sway * .6) + .8 * Math.cos(p * sign + sign)), from = x + sign * s, low_ = top + s * 2;
+          const u = (hand - from) / 40, v = (high - low_) / 40, w = s * .6 / 20 / Math.hypot(u, v); g.setTransform(u, v, -v * w, u * w, from, low_); g.drawImage(doll.arm, -12, -12); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(doll.hand, hand - s * .42, high - s * .42, s * .84, s * .84);
+          if (sign === 1 && row > 0 && Math.cos(p * 3) > .4 - sway * .7) { g.fillStyle = sway > .3 ? '#fff6dc' : '#9cbce1'; g.fillRect(Math.round(hand - 3.5), Math.round(high - 11), 7, 12); if (sway > .3 && !low) { g.globalAlpha = .16 * sway; g.drawImage(this.light, hand - s * 1.7, high - 5 - s * 1.7, s * 3.4, s * 3.4); g.globalAlpha = 1; } }
         }
       }
       if (place?.fan && !(low && row < 2)) { g.save(); place.fan(g, x, top, s, i, m); g.restore(); }
