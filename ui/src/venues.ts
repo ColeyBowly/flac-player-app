@@ -14,6 +14,8 @@ export interface Venue {
   fan?(g: G, x: number, y: number, size: number, i: number, m: VenueMoment): void;
 }
 
+import { hall, screens } from './painted/hall';
+import { painted, rgb2hex } from './theme';
 // Vite includes URLs in the bundle. Only the selected image is fetched.
 const plates = import.meta.glob<string>('./scenes/venues/*.webp', { eager: true, query: '?url', import: 'default' });
 const cache = new Map<string, Venue>();
@@ -26,6 +28,10 @@ const colors: Record<string, [string, string, string]> = {
   cassette: ['#ffbd64', '#55f5dc', 'phones'], pinball: ['#ffe14f', '#ff4552', 'glasses'],
   submarine: ['#56ffd3', '#ffc251', 'snorkel'], jukebox: ['#ff76ba', '#6cffda', 'witch'],
   neon: ['#4ae6ff', '#ff4998', 'phones'], wizard: ['#d29aff', '#ffb648', 'witch'],
+  requiem: ['#f0b75e', '#ff5a5a', 'witch'], dumpling: ['#ffc860', '#ff6a3c', 'ears'],
+  summit: ['#ffc98a', '#ff7a4a', 'snorkel'], redline: ['#ff8a3a', '#d8e0e6', 'visor'],
+  luna: ['#a8e6a0', '#ffb0a6', 'ears'], letter: ['#e8f544', '#f2f0e4', 'glasses'],
+  feather: ['#ffd44a', '#ff5fa0', 'glasses'], bluehour: ['#9cc8ff', '#f3cb85', 'phones'],
 };
 
 const { PI, sin, cos } = Math, tau = 2 * PI;
@@ -131,10 +137,11 @@ function prop(scene: string, key: string, rim: string) {
 
 // The lights behind the band never meter the audio. All movement can be
 // reconstructed from chart time, even after a seek or a dropped frame.
-function build(scene: string, url: string): Venue {
+function build(scene: string, url?: string): Venue {
   const [main, edge, hat] = colors[scene], key = rgb(main), rim = rgb(edge);
-  const plate = new Image();
-  plate.src = url;
+  const own = !url, plate = own ? hall(scene, main, edge, rgb2hex(tint(key, .11))) : new Image(), live = own && screens(scene);
+  if (plate instanceof Image) plate.src = url!;
+  const ready = () => !(plate instanceof Image) || plate.complete && plate.naturalWidth > 0;
   const warm = halo(main), cool = halo(edge), shaft = beam(main), solo = beam('#ffedcb');
   const piece = prop(scene, main, edge);
   // Cones, ambient dimming and floor reflections are soft. Rasterize them
@@ -150,6 +157,7 @@ function build(scene: string, url: string): Venue {
   });
 
   function show(g: G, t: number, hit: number, count: number, e: number, low: boolean) {
+    if (live) { g.imageSmoothingEnabled = true; live(g, t, hit, count, e); return; }
     if (scene === 'neon') {
       const x = (t * 294 + 235) % 3970 - 640;
       if (x < 1920) {
@@ -316,11 +324,11 @@ function build(scene: string, url: string): Venue {
   const rain = scene === 'neon', water = scene === 'aquarium' || scene === 'submarine';
   return {
     key, rim, crowd: { body: [tint(key, .18), tint(rim, .093), tint(key, .031)], rim },
-    get ready() { return plate.complete && plate.naturalWidth > 0; },
+    get ready() { return ready(); },
     back(g, m) {
       g.save();
       g.globalAlpha = 1;
-      if (!plate.complete || !plate.naturalWidth) {
+      if (!ready()) {
         g.drawImage(loading, 0, 0, 1280, 720); g.restore(); return;
       }
       g.drawImage(plate, 0, 0);
@@ -358,7 +366,7 @@ function build(scene: string, url: string): Venue {
       g.restore();
     },
     front(g, m) {
-      if (m.low || !plate.complete || !plate.naturalWidth) return;
+      if (m.low || !ready()) return;
       const t = m.calm ? 0 : m.t, k = m.calm ? .56 : (.39 + .45 * m.energy) * (1 - .57 * m.solo);
       g.save(); g.fillStyle = water || rain ? main : edge; g.strokeStyle = main;
       g.lineWidth = 1.25;
@@ -418,7 +426,7 @@ function build(scene: string, url: string): Venue {
 
 export function venue(scene: string): Venue | null {
   const url = plates['./scenes/venues/' + scene + '.webp'];
-  if (!url || !Object.hasOwn(colors, scene)) return null;
+  if (!url && !painted(scene) || !Object.hasOwn(colors, scene)) return null;
   let v = cache.get(scene);
   if (!v) { v = build(scene, url); cache.set(scene, v); }
   return v;

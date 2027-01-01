@@ -33,7 +33,7 @@ function ledge(l: number, r: number) {
   const half = max(450 - l, r - 450);
   box(l, 232, r - l, 40, down(226, 46, '#1a0d0c00', '#0d0708d0'));
   box(l, 269, r - l, 65, down(269, 65, '#693827', '#1a0e0c', '#421e15'));
-  for (const s of [-1, 1]) at(450, 0, () => { for (let i = 0; i * 31 + 9 < half + 20; i++) { star(i * 31 + 9, 301, 4, 21, 11, '#3d1512', gold(280, 42)); gem(i * 31 + 9, 301, 7, '#5b101a'); } }, 0, s, 1);
+  for (const s of [-1, 1]) at(450, 0, () => { for (let x = 15.5; x < half + 20; x += 31) { star(x, 301, 4, 21, 11, '#3d1512', gold(280, 42)); gem(x, 301, 7, '#5b101a'); } }, 0, s, 1);
   for (const y of [266, 271, 326]) box(l, y, r - l, 3, gold(y, 3));
 }
 const PETAL = 'M0 -132 Q-36 -105 0 -79 Q36 -105 0 -132', LEAF = 'M0 -70 Q-18 -48 0 -27 Q18 -48 0 -70';
@@ -88,7 +88,7 @@ const look: Look = {
       if (ring < 1.1) faint(.5 * exp(-ring * 3.4), () => dot(0, 0, 24 + ring * 150, null, '#ffd98e', 5 - ring * 3), true);
       faint(.06 + m.bass * .34, () => dot(0, 0, 215, rad(0, 0, 215, '#ffae55', '#fa392640', '#fd002000')), true);
       g.restore();
-      const beads = floor(half / 31) + 1; for (const s of [-1, 1]) for (let i = 0; i < beads; i++) { const k = clamp((m.bass - i / beads) * beads * .6); if (k > 0) faint(k, () => { const x = 450 + s * (i * 31 + 9); dot(x, 301, 5.5, '#ff8a3f'); dot(x, 301, 17, rad(x, 301, 17, '#ff7a30', '#ff300000')); }); }
+      const beads = floor(half / 31) + 1; for (const s of [-1, 1]) for (let i = 0; i < beads; i++) { const k = clamp((m.bass - i / beads) * beads * .6); if (k > 0) faint(k, () => { const x = 450 + s * (i * 31 + 15.5); dot(x, 301, 5.5, '#ff8a3f'); dot(x, 301, 17, rad(x, 301, 17, '#ff7a30', '#ff300000')); }); }
       // Dust in the light.
       const span = 300 - v.top; for (let i = 0; i < v.w / 18; i++) { const x = v.l + hash(i) * v.w + 6 * sin(m.t * .5 + i), y = 271 - (hash(i + 500) * span + (8 + 10 * hash(i + 90)) * m.t) % span, r = 1.3 + m.treb * hash(i + 7) * 4; faint(.35 + .5 * abs(sin(m.t * 1.3 + i * 2)), () => star(x, y, 4, r, r * .35, '#ffeca8')); }
       for (const [x, w] of [[v.l, 90], [v.r, -90]]) box(min(x, x + w), v.top, 90, v.h, lin(x, 0, w, 0, '#080408b0', '#08040800'));

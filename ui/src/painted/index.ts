@@ -8,7 +8,7 @@ export const looks: Record<string, Look> = Object.fromEntries(Object.values(file
 
 const H = 334, LEAST = 660, N = 72;
 /** Shows a scene on a canvas of any shape: as tall as it fits, and never narrower than its middle. */
-function show(c: G, draw: (v: View) => void) {
+export function show(c: G, draw: (v: View) => void) {
   const W = c.canvas.width, T = c.canvas.height, k = Math.min(T / H, W / LEAST), w = W / k, h = T / k, v = { l: 450 - w / 2, r: 450 + w / 2, top: H - h, w, h };
   c.setTransform(k, 0, 0, k, -v.l * k, -v.top * k); onto(c, () => draw(v)); c.setTransform(1, 0, 0, 1, 0, 0);
 }
