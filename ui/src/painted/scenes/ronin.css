@@ -1,0 +1,3 @@
+[data-scene=ronin]{--page:linear-gradient(109deg,#e1ceb6,#f9efdb 40%,#e7d6be);--panelbg:#fff3de;--cap:#251c1b;--capink:#fff0d6;--capedge:#170f10;--capr:2px;--main:#ae1021;--mainink:#fff8e9;--on:#bc0d1d;--ribbon:#181316;--ribbonink:#fff1da;--ribbonedge:#b10e21}
+[data-scene=ronin] :is(.clock,.title,h2,.words p){font-family:Georgia,serif}
+:root[data-scene=ronin] .words>div{border-radius:0;box-shadow:0 2px 0 #110f0f,0 5px 9px #0007,inset 0 0 0 1px #ffeed59c}

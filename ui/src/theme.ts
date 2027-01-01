@@ -2,7 +2,7 @@ import { dress, looks } from './painted';
 export type Finish = 'plain' | 'brushed' | 'grain' | 'wood' | 'gloss';
 export type Digits = 'seg14' | 'seg7' | 'type';
 /** Every set of rendered artwork, with the name it goes by in the settings. */
-export const scenes = [['none', 'None'], ['machine', 'Machine'], ['tabby', 'Tabby'], ['space', 'Space'], ['dash', 'Dash'], ['startup', 'Startup'], ['aquarium', 'Aquarium'], ['arcade', 'Arcade'], ['helmet', 'Helmet'], ['haunted', 'Haunted'], ['lava', 'Lava'], ['cassette', 'Cassette deck'], ['pinball', 'Pinball table'], ['submarine', 'Submarine'], ['jukebox', 'Haunted jukebox'], ['neon', 'Neon city in the rain'], ['wizard', 'Wizard’s desk'], ['requiem', 'Requiem'], ['dumpling', 'Dumpling Club'], ['summit', 'Summit Line'], ['redline', 'Redline'], ['luna', 'Luna Silk'], ['letter', 'Dead Letter'], ['feather', 'Featherweight'], ['bluehour', 'Blue Hour']] as const;
+export const scenes = [['none', 'None'], ['machine', 'Machine'], ['tabby', 'Tabby'], ['space', 'Space'], ['dash', 'Dash'], ['startup', 'Startup'], ['aquarium', 'Aquarium'], ['arcade', 'Arcade'], ['helmet', 'Helmet'], ['haunted', 'Haunted'], ['lava', 'Lava'], ['cassette', 'Cassette deck'], ['pinball', 'Pinball table'], ['submarine', 'Submarine'], ['jukebox', 'Haunted jukebox'], ['neon', 'Neon city in the rain'], ['wizard', 'Wizard’s desk'], ['requiem', 'Requiem'], ['dumpling', 'Dumpling Club'], ['summit', 'Summit Line'], ['redline', 'Redline'], ['luna', 'Luna Silk'], ['letter', 'Dead Letter'], ['feather', 'Featherweight'], ['bluehour', 'Blue Hour'], ['kaiju', 'Kaiju Hour'], ['whale', 'Star Whale'], ['ronin', 'Crimson Ronin'], ['koi', 'Dragon Gate'], ['express', 'Bone Express'], ['bones', 'Bone Serenade']] as const;
 /** Themes whose display, seek bar and trim are drawn by the code in painted/, and not rendered beforehand. */
 export const painted = (scene?: string) => !!scene && Object.hasOwn(looks, scene);
 export type Scene = typeof scenes[number][0];
@@ -58,6 +58,12 @@ export const presets: Theme[] = [
   t({ id: 'letter', name: 'Dead Letter', scene: 'letter', body: '#dcd9cd', glass: '#171719', glow: '#f2f0e4', hot: '#e8f544', digits: 'type', keys: 'flat', radius: 0, width: 82, bloom: 0 }),
   t({ id: 'feather', name: 'Featherweight', scene: 'feather', body: '#181532', glass: '#150f31', glow: '#8ae5fb', hot: '#ffd44a', digits: 'seg7', keys: 'flat', radius: 3, width: 92, bloom: 0.6 }),
   t({ id: 'bluehour', name: 'Blue Hour', scene: 'bluehour', body: '#0d264a', glass: '#0a1e3f', glow: '#e3f4ff', hot: '#f3cb85', digits: 'type', keys: 'flat', radius: 8, width: 100, bloom: 0.3 }),
+  t({ id: 'kaiju', name: 'Kaiju Hour', scene: 'kaiju', body: '#0d1626', glass: '#09101d', glow: '#86f2e2', hot: '#ff6384', digits: 'type', keys: 'flat', radius: 5, width: 96, bloom: 0.6 }),
+  t({ id: 'whale', name: 'Star Whale', scene: 'whale', body: '#100d2e', glass: '#0a0820', glow: '#d5dcff', hot: '#ffaef0', digits: 'type', keys: 'pill', radius: 16, width: 104, bloom: 0.5 }),
+  t({ id: 'ronin', name: 'Crimson Ronin', scene: 'ronin', body: '#eee4d2', glass: '#17110f', glow: '#f6ead6', hot: '#ff5a45', digits: 'type', keys: 'flat', radius: 2, width: 98, bloom: 0.2 }),
+  t({ id: 'koi', name: 'Dragon Gate', scene: 'koi', body: '#0c2c35', glass: '#08222a', glow: '#ffe3ae', hot: '#ff8a4d', digits: 'type', keys: 'pill', radius: 12, width: 100, bloom: 0.4 }),
+  t({ id: 'express', name: 'Bone Express', scene: 'express', body: '#161413', glass: '#0c100e', glow: '#b9ffd0', hot: '#ff9747', digits: 'type', keys: 'flat', radius: 4, width: 94, bloom: 0.6 }),
+  t({ id: 'bones', name: 'Bone Serenade', scene: 'bones', body: '#2b1142', glass: '#1d0b30', glow: '#ffd592', hot: '#ff74bb', digits: 'type', keys: 'pill', radius: 14, width: 106, bloom: 0.4 }),
   t({ id: 'cover', name: 'Album cover', body: '#4a5058', glass: '#0c1014', glow: '#dfe8f0', hot: '#ffb066', finish: 'grain', keys: 'flat', radius: 8, fromCover: true, digits: 'type' }),
 ];
 

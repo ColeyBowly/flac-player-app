@@ -6,6 +6,10 @@ export interface Moment {
   bass: number; mid: number; treb: number; voice: number; left: number; right: number;
   /** Jumps to 1 on a beat and fades. `beats` counts them, and `hit` is true for the one frame a beat lands on. */
   beat: number; beats: number; hit: boolean;
+  /** How big the music is right now next to the rest of the song: 0 in a quiet verse, 1 in a full chorus. Takes about a second to change. */
+  rush: number;
+  /** True for the one frame on which the music breaks loose, for the scene's big moment. Never twice within 12 seconds, and about once a minute in a song that is loud all the way. */
+  drop: boolean;
   /** Loudness at a place from the lowest note, 0, to the highest, 1. Rises at once and falls slowly. */
   band(u: number): number;
 }
