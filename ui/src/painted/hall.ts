@@ -27,9 +27,9 @@ export function hall(scene: string, main: string, edge: string, dark: string) {
 /** Plays the scene on both screens, moved by the chart's beats and how well the player is doing. */
 export function screens(scene: string) {
   const c = document.createElement('canvas'), keep = new Kept(), paint = looks[scene].start(keep); c.width = W * 1.5; c.height = H * 1.5; const k = c.getContext('2d', { alpha: false })!; let count = 0, e = 0, kick = 0, t = 0;
-  const m: Moment = { t: 0, dt: 0, on: true, bass: 0, mid: 0, treb: 0, voice: 0, left: 0, right: 0, beat: 0, beats: 0, hit: false, band: u => clamp(e * (.62 - u * .25 + .2 * sin(t * 4.1 + u * 19) + .14 * sin(t * 7.3 - u * 41)) + kick * (u < .3 ? .32 : .12)) };
+  const m: Moment = { t: 0, dt: 0, on: true, bass: 0, mid: 0, treb: 0, voice: 0, left: 0, right: 0, beat: 0, beats: 0, hit: false, rush: 0, drop: false, band: u => clamp(e * (.62 - u * .25 + .2 * sin(t * 4.1 + u * 19) + .14 * sin(t * 7.3 - u * 41)) + kick * (u < .3 ? .32 : .12)) };
   return (to: G, now: number, beat: number, beats: number, energy: number) => {
-    const dt = clamp(now - t, 0, .1); t = now; e = .3 + energy * .7; kick = beat; m.dt = dt; m.t += dt; m.hit = beats !== count; count = beats; if (m.hit) m.beats++;
+    const dt = clamp(now - t, 0, .1); t = now; e = .3 + energy * .7; kick = beat; m.dt = dt; m.t += dt; m.hit = beats !== count; count = beats; if (m.hit) m.beats++; m.drop = m.hit && m.beats % 48 === 32; m.rush = energy;
     m.beat = beat; m.bass = clamp(e * .5 + beat * .5); m.mid = m.voice = e * (.7 + .2 * sin(t * 5)); m.treb = e * (.4 + .4 * beat); m.left = e * (.75 + .25 * sin(t * 3)); m.right = e * (.75 - .25 * sin(t * 3));
     show(k, v => { keep.fit(); paint(v, m); });
     for (const x of SCREENS) to.drawImage(c, x - W / 2, TOP, W, H);

@@ -32,6 +32,9 @@ const colors: Record<string, [string, string, string]> = {
   summit: ['#ffc98a', '#ff7a4a', 'snorkel'], redline: ['#ff8a3a', '#d8e0e6', 'visor'],
   luna: ['#a8e6a0', '#ffb0a6', 'ears'], letter: ['#e8f544', '#f2f0e4', 'glasses'],
   feather: ['#ffd44a', '#ff5fa0', 'glasses'], bluehour: ['#9cc8ff', '#f3cb85', 'phones'],
+  kaiju: ['#5ff0dc', '#ff5d7e', 'visor'], whale: ['#aab8ff', '#ff9cec', 'phones'],
+  ronin: ['#ff5a45', '#f6ead6', 'glasses'], koi: ['#ffc97a', '#4fe0d0', 'snorkel'],
+  express: ['#8dffb4', '#ff8a3d', 'witch'], bones: ['#ffb84d', '#ff5fb0', 'ears'],
 };
 
 const { PI, sin, cos } = Math, tau = 2 * PI;
