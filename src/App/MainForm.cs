@@ -333,6 +333,7 @@ sealed partial class MainForm : Form
             case "autochartSite": OpenWeb("https://github.com/dvar0/autochart"); return null;
             case "chartKept": return _chart.Kept(Find(), Enum.Parse<Chart.Part>(Str("part"), true), Math.Clamp(Int("level"), 0, 3));
             case "chart": { var t = Find(); var shown = -1; return await _chart.Json(t, Enum.Parse<Chart.Part>(Str("part"), true), Math.Clamp(Int("level"), 0, 3), v => { var now = (int)(v * 50); if (now != shown) { shown = now; Ui(() => Send("splitting", new { id = t.Id, v })); } }, _closing.Token); }
+            case "take": { var t = Find(); if (a.TryGetProperty("take", out var wanted)) _chart.Pick(t, wanted.GetInt32()); return _chart.Take(t); }
             case "waveform": return await Waveform(Find());
             case "verify": { var t = Find(); return await Task.Run(() => _files.Verify(t.Path, _closing.Token)); }
             case "reveal": System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Find().Path}\""); return null;

@@ -83,7 +83,8 @@ export function readable(c: RGB, bg: RGB, min: number): RGB {
 
 export interface Palette { glass: RGB; glow: RGB; hot: RGB; bloom: number; light: boolean }
 
-export function resolve(th: Theme, cover: Partial<Theme> | null): Theme { return th.fromCover && cover ? { ...th, ...cover } : th; }
+/** A painted scene is the background itself and keeps its color whatever the album, so the writing has to go on matching it. Only the accents follow. */
+export function resolve(th: Theme, cover: Partial<Theme> | null): Theme { return th.fromCover && cover ? { ...th, ...cover, ...painted(th.scene) && { body: th.body, glass: th.glass } } : th; }
 export function palette(th: Theme): Palette {
   const glass = hex2rgb(th.glass);
   return { glass, glow: hex2rgb(th.glow), hot: hex2rgb(th.hot), bloom: th.bloom, light: lum(glass) > 0.3 };

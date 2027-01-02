@@ -34,7 +34,10 @@ sealed class Chart(IAudioFiles files, Stems stems, NoteMaker? maker = null)
 
     static string Cached(Track t, Part part) => Path.Combine(Store.CacheDir("charts"), Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{Version}|{t.Path}|{t.Size}|{t.Modified}")))[..24] + (part == Part.Everything ? "" : "-" + part.ToString().ToLowerInvariant()) + ".json");
 
-    string Made(Track t, Part part, int level) => Cached(t, part)[..^5] + $"-{level}-{part switch { Part.Guitar => "f3h", Part.Drums => "f3e", _ => "f3b" }}.json";
+    /// <summary>Which version of the guitar's notes somebody picked for a song, from 0. It is remembered beside the notes.</summary>
+    public int Take(Track t) { var file = Cached(t, Part.Guitar)[..^5] + ".take"; try { return File.Exists(file) && int.TryParse(File.ReadAllText(file), out var n) && n is >= 0 and < NoteMaker.Takes ? n : 0; } catch (IOException) { return 0; } }
+    public void Pick(Track t, int take) { var file = Cached(t, Part.Guitar)[..^5] + ".take"; take = Math.Clamp(take, 0, NoteMaker.Takes - 1); if (take == 0) File.Delete(file); else File.WriteAllText(file, take.ToString()); }
+    internal string Made(Track t, Part part, int level) => Cached(t, part)[..^5] + $"-{level}-{(part == Part.Guitar && Take(t) is > 0 and var n ? $"t{n}-" : "")}{part switch { Part.Guitar => "f3h", Part.Drums => "f3e", _ => "f3b" }}.json";
     /// <summary>The networks' notes for a part if they were written before, or null. Never starts any work.</summary>
     public string? Kept(Track t, Part part, int level) { var file = Made(t, part, level); try { return File.Exists(file) ? File.ReadAllText(file) : null; } catch (IOException) { return null; } }
     /// <summary>The map for one part of a song. The first time anything but the whole song is asked for, all four instruments are made together.</summary>
@@ -44,7 +47,7 @@ sealed class Chart(IAudioFiles files, Stems stems, NoteMaker? maker = null)
         if (t.Dur <= Longest && maker?.Can(name) == true)
         {
             var made = Made(t, part, level); if (File.Exists(made)) return await File.ReadAllTextAsync(made, stop);
-            try { var map = await maker.Write(t.Path, $"{t.Path}|{t.Size}|{t.Modified}", name, level, progress, stop); await File.WriteAllTextAsync(made, JsonSerializer.Serialize(map, Store.Json), stop); return await File.ReadAllTextAsync(made, stop); }
+            try { var map = await maker.Write(t.Path, $"{t.Path}|{t.Size}|{t.Modified}", name, level, progress, stop, part == Part.Guitar ? Take(t) : 0); await File.WriteAllTextAsync(made, JsonSerializer.Serialize(map, Store.Json), stop); return await File.ReadAllTextAsync(made, stop); }
             catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or FormatException or KeyNotFoundException or System.ComponentModel.Win32Exception) { Store.Log($"Notes: {e.Message}"); }
         }
         if (t.Dur > Longest) throw new InvalidOperationException("The game works with songs up to 15 minutes long.");
