@@ -9,44 +9,51 @@ const still: Hit = { ago: Infinity, lanes: 0, held: false, next: Infinity, then:
 const rgb = (c: RGB, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const PLAIN = { key: [255, 236, 205] as RGB, rim: [120, 190, 255] as RGB, crowd: { body: [[23, 22, 50], [15, 14, 35], [6, 7, 20]] as [RGB, RGB, RGB], rim: [96, 132, 235] as RGB } };
 
-// A separate backdrop: a venue that goes with the theme, the band, and a crowd in front. The highway can keep
-// drawing even when this skips frames. Lighting cues come from the chart, never the loudness meter.
+// Three layers: a venue that goes with the theme, the band, and a crowd in front. The band moves on every frame; the
+// painted layers can skip some. Lighting cues come from the chart, never the loudness meter.
 export class Stage {
   private g;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
-  private since = 1; private load = 0; private band = new Band(); private place: Venue | null = null; private name = '';
+  private since = 1; private load = 0; private band: Band; private f: CanvasRenderingContext2D; private place: Venue | null = null; private name = '';
   private m = { risers: false, t: 0, dt: 0, beat: 0, count: 0, energy: 0, solo: 0, sing: 0, mood: .3, fail: 0, calm: false, low: false, hits: { guitar: still, bass: still, drums: still } };
   private lift = 0; private sway = 0;
   private people = Array.from({ length: 138 }, (_, i) => {
     const row = Math.floor(i / 46), phase = i * 9.83;
     return { x: (i % 46 + Math.sin(phase) * .39) * 28.4, y: 486 + row * 88 + Math.cos(phase * 2) * 24, size: 10.7 + row * 5.3 + Math.sin(phase) * 1.8, phase, row, nerve: (i * 37 % 46) / 46 };
   });
-  constructor(private canvas: HTMLCanvasElement) {
-    canvas.width = 1280; canvas.height = 720;
+  constructor(private canvas: HTMLCanvasElement, private players: HTMLCanvasElement, private ahead: HTMLCanvasElement) {
+    canvas.width = ahead.width = 1280; canvas.height = ahead.height = 720; this.band = new Band(players); this.f = ahead.getContext('2d')!;
     this.g = canvas.getContext('2d', { alpha: false })!;
   }
-  hide() { if (!this.canvas.hidden) { this.canvas.hidden = true; this.since = 1; this.m.energy = 0; } }
+  /** Lets go of the graphics card. */
+  end() { this.band.show.end(); }
+  hide() { if (!this.canvas.hidden) { this.canvas.hidden = this.players.hidden = this.ahead.hidden = true; this.since = 1; this.m.energy = 0; } }
   draw(s: Scene, chart: Chart, scene: string) {
     const { t, dt } = s, m = this.m, g = this.g;
     this.since += dt;
     this.load = Math.min(1, Math.max(0, this.load + (dt > .023 ? .09 : -.009)));
     const calm = this.calm.matches, low = this.load > .45;
-    if (this.since < (calm || this.load > .85 ? .25 : low ? .085 : .032)) return;
-    this.canvas.hidden = false; if (this.name !== scene) { this.name = scene; this.place = venue(scene); }
-    const pass = this.since, ease = (now: number, to: number, speed: number) => now + (to - now) * Math.min(1, pass * speed); this.since = 0;
+    if (this.canvas.hidden) { this.canvas.hidden = this.players.hidden = this.ahead.hidden = false; this.since = 1; } if (this.name !== scene) { this.name = scene; this.place = venue(scene); }
+    const ease = (now: number, to: number, speed: number) => now + (to - now) * Math.min(1, dt * speed);
     let b = 0, hi = chart.beats.length;
     while (b < hi) { const k = (b + hi) >> 1; if (chart.beats[k] <= t) b = k + 1; else hi = k; }
-    m.t = t; m.dt = pass; m.calm = calm; m.low = low; m.count = b; m.beat = calm ? 0 : Math.exp(-Math.max(0, t - (chart.beats[b - 1] ?? -2)) * 6);
+    m.t = t; m.dt = dt; m.calm = calm; m.low = low; m.count = Math.max(0, b + 3 - (chart.bar || 0)); m.beat = calm ? 0 : Math.exp(-Math.max(0, t - (chart.beats[b - 1] ?? -2)) * 6);
     m.energy = ease(m.energy, Math.min(1, s.streak / 35) * .7 + Math.max(0, s.mood) * .3, 2.5); m.solo = ease(m.solo, +s.solo, s.solo ? 3 : 1.6); m.sing = ease(m.sing, s.sing, 10); m.mood = ease(m.mood, s.mood, 3); m.fail = s.fail;
     m.hits.guitar = s.band?.guitar.at(t, s.playing) ?? still; m.hits.bass = s.band?.bass.at(t, s.playing) ?? still; m.hits.drums = s.band?.drums.at(t, s.playing) ?? still;
     this.lift = ease(this.lift, Math.min(1.3, Math.max(0, m.energy * Math.max(0, m.mood + .15) + s.cheer * .8 + (s.chorus ? .5 : 0))), 4); this.sway = ease(this.sway, +s.chorus, 2);
-    const place = this.place, look = place ?? PLAIN; m.risers = !!place; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    const place = this.place, look = place ?? PLAIN; m.risers = !!place;
+    // The band is as sharp as the screen, up to a point, and gives way first when the PC struggles.
+    const k = Math.min(1, (this.load > .7 ? 1280 : 2560) / Math.max(1, this.wide * devicePixelRatio)) * devicePixelRatio; if ((this.sized -= dt) < 0) { this.sized = .5; this.wide = this.canvas.clientWidth || 1280; this.high = this.canvas.clientHeight || 720; }
+    this.skip = !this.skip; this.late += dt; if (!(this.load > .85 && this.skip)) { m.dt = this.late; this.late = 0; this.band.draw(m as Moment, look, Math.round(this.wide * k), Math.round(this.high * k)); }
+    if (this.since < (calm || this.load > .85 ? .25 : low ? .085 : .032)) return;
+    m.dt = this.since; this.since = 0; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
     // Each drawing cleans up after itself, so one venue cannot spoil the next thing drawn.
     if (place) { g.save(); place.back(g, m); g.restore(); } else { g.save(); g.scale(16 / 9, 16 / 9); this.concert(m, b, chart); g.restore(); }
-    g.save(); this.band.draw(g, m as Moment, look); g.restore();
-    if (place) { g.save(); place.front(g, m); g.restore(); }
+    g.save(); this.band.floor(g, m as Moment); g.restore();
+    const f = this.f; f.setTransform(1, 0, 0, 1, 0, 0); f.clearRect(0, 0, 1280, 720); if (place) { f.save(); place.front(f, m); f.restore(); }
     this.crowd(m, look, place);
   }
+  private wide = 1280; private high = 720; private sized = 0; private skip = false; private late = 0;
   /** A head and shoulders for each row, an arm and a dot, drawn once for each stage: smoothing hundreds of outlines on every picture is slow. */
   private paint(look: typeof PLAIN) {
     const make = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!; g.lineCap = 'round'; draw(g); return c; }, dot = (g: CanvasRenderingContext2D, x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
@@ -56,7 +63,7 @@ export class Stage {
   private dolls: { s: number; body: HTMLCanvasElement; arm: HTMLCanvasElement; hand: HTMLCanvasElement }[] = []; private light!: HTMLCanvasElement; private drawn: typeof PLAIN | null = null;
   private crowd(m: Stage['m'], look: typeof PLAIN, place: Venue | null) {
     if (this.drawn !== look) { this.drawn = look; this.paint(look); }
-    const g = this.g, { t, calm, low, beat } = m, lift = this.lift, sway = this.sway, beatTurn = m.count * Math.PI / 2 + (1 - beat) * Math.PI / 2;
+    const g = this.f, { t, calm, low, beat } = m, lift = this.lift, sway = this.sway, beatTurn = m.count * Math.PI / 2 + (1 - beat) * Math.PI / 2;
     for (let i = 0; i < this.people.length; i++) {
       const { x: home, y, size: s, phase: p, row, nerve } = this.people[i]; if (low && row === 0) continue;
       // An unhappy crowd stands still, and then the first ones leave.

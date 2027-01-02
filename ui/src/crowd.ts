@@ -54,7 +54,8 @@ export class Part {
     const h = this.hit, n = this.notes;
     if (n?.length) {
       if (this.i * 3 >= n.length || n[this.i * 3] > t) this.i = 0; let lo = this.i, hi = n.length / 3; while (lo < hi) { const m = lo + hi >> 1; if (n[m * 3] <= t) lo = m + 1; else hi = m; } this.i = Math.max(0, lo - 1);
-      const was = lo - 1; h.ago = was < 0 ? Infinity : t - n[was * 3]; h.lanes = was < 0 ? 0 : n[was * 3 + 1] & 31 || 1; h.held = was >= 0 && h.ago < n[was * 3 + 2]; h.next = lo * 3 < n.length ? n[lo * 3] - t : Infinity; h.then = lo * 3 < n.length ? n[lo * 3 + 1] & 31 || 1 : 0; return h;
+      const was = lo - 1; h.ago = was < 0 ? Infinity : t - n[was * 3]; h.lanes = was < 0 ? 0 : n[was * 3 + 1] & 31 || 1; h.held = was >= 0 && h.ago < n[was * 3 + 2]; h.next = lo * 3 < n.length ? n[lo * 3] - t : Infinity; h.then = lo * 3 < n.length ? n[lo * 3 + 1] & 31 || 1 : 0;
+      if (this.kind === 'drums') { h.crash = Infinity; for (let k = lo; k * 3 < n.length && n[k * 3] - t < 1; k++) if (n[k * 3 + 1] & 16) { h.crash = n[k * 3] - t; break; } } return h;
     }
     const b = this.chart.beats; if (!sounding || b.length < 2) { h.ago = h.next = Infinity; h.held = false; return h; }
     let lo = 0, hi = b.length; while (lo < hi) { const m = lo + hi >> 1; if (b[m] <= t) lo = m + 1; else hi = m; }
