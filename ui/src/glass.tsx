@@ -1,3 +1,4 @@
+import { Pace } from './pace';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { live } from './bridge';
 import { act, artUrl, current, desk, playing, resting, SERVICES, stream, engine, fmtTime, full, kHz, mini, pal, prefs, say, setPrefs, setVis, side, status, theme, setEngine, type Status } from './state';
@@ -24,8 +25,8 @@ export function Stage() {
     box.replaceChildren(c);
     let vis: Vis | null = null, raf = 0, last = performance.now(), quiet = 0, dead = false, lastPal: unknown = null, lastOpts: unknown = null;
     // Painted scenes are all outlines, which a graphics card that is busy with a game draws very slowly. They get smaller until they keep up.
-    const drawn = !!looks[def.id]; let fine = 1, slow = 0, seen = last, born = last;
-    const size = () => { const d = (devicePixelRatio || 1) * fine, w = Math.max(2, Math.round(box.clientWidth * d)), h = Math.max(2, Math.round(box.clientHeight * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; quiet = 0; born = performance.now(); } };
+    const drawn = !!looks[def.id], pace = new Pace(); let seen = last, born = last;
+    const size = () => { const d = (devicePixelRatio || 1) * pace.fine, w = Math.max(2, Math.round(box.clientWidth * d)), h = Math.max(2, Math.round(box.clientHeight * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; quiet = 0; born = performance.now(); } };
     const ro = new ResizeObserver(size); ro.observe(box); size();
     Promise.resolve().then(() => def.make(c)).then(v => { if (dead) v.destroy?.(); else { vis = v; nextPreset = () => v.next?.(); } }).catch(e => !dead && say(e.message, true));
     const loop = (t: number) => {
@@ -37,7 +38,7 @@ export function Stage() {
       if (live.playing || lastPal !== pal.value || lastOpts !== o) quiet = 0; else if ((quiet += dt) > 4) return;
       lastPal = pal.value; lastOpts = o;
       audio.update(dt, o.gain);
-      if (drawn && fine > .4 && !game.peek() && t - born > 2000 && (slow = Math.max(0, slow + (gap > 24 ? gap : -gap * 2))) > 900) { fine *= .7; slow = 0; size(); }
+      if (drawn && !game.peek() && pace.see(gap, t - born > 2000 && box.clientWidth > 160)) size();
       if (game.peek() && box.nextElementSibling?.classList.contains('on')) return; // Opaque game backdrop.
       try { vis.frame(audio, dt, pal.value, o); } catch (e) { vis = null; say(`${def.name} stopped: ${(e as Error).message}`, true); }
     };

@@ -7,8 +7,26 @@ namespace App.Tests;
 
 public class NoteMakerTests
 {
+    static NoteMakerTests() { if (Environment.GetEnvironmentVariable("FACEPLATE_DATA") is null) Environment.SetEnvironmentVariable("FACEPLATE_DATA", Directory.CreateTempSubdirectory("faceplate-tests").FullName); }
     static string Song(string track, string notes, string sync = "  0 = TS 4\n  0 = B 120000") => $"[Song]\r\n{{\r\n  Resolution = 192\r\n}}\n[SyncTrack]\n{{\n{sync}\n}}\n[{track}]\n{{\n{notes}\n}}\n";
     static (double At, int Lanes, double Held)[] Notes(Chart.Map m, int level) => [.. m.Levels[level]!.Chunk(3).Select(n => (n[0], (int)n[1], n[2]))];
+
+    [Fact]
+    public void The_low_end_goes_and_the_rest_stays_where_it_was()
+    {
+        const int rate = 44100; float[] Tone(double hz) { var x = new float[rate * 2]; for (var i = 0; i < rate; i++) x[2 * i] = x[2 * i + 1] = (float)(.5 * Math.Sin(2 * Math.PI * hz * i / rate)); return x; }
+        double Left(double hz) { var was = Tone(hz); var x = Tone(hz); NoteMaker.Thin(x, rate, 150); double a = 0, b = 0; for (var i = rate / 2; i < rate * 3 / 2; i++) { a += was[i] * was[i]; b += x[i] * x[i]; } return 10 * Math.Log10(b / a); }
+        Assert.True(Left(55) < -25); Assert.True(Left(98) < -20); Assert.InRange(Left(330), -.5, .5); Assert.InRange(Left(2000), -.1, .1);
+        var click = new float[rate * 2]; click[rate] = click[rate + 1] = 1; NoteMaker.Thin(click, rate, 150); Assert.Equal(rate / 2, Enumerable.Range(0, rate).MaxBy(i => Math.Abs(click[2 * i])));
+    }
+
+    [Fact]
+    public void The_version_picked_for_a_song_is_remembered_and_keeps_its_own_notes()
+    {
+        var chart = new Chart(new Faceplate.Engine.AudioFiles(), new Stems("nowhere")); Track a = new() { Path = $"C:/{Guid.NewGuid()}.flac", Size = 1, Modified = 2 }, b = a with { Path = $"C:/{Guid.NewGuid()}.flac" };
+        Assert.Equal(0, chart.Take(a)); chart.Pick(a, 1); Assert.Equal(1, chart.Take(a)); Assert.Equal(0, chart.Take(b)); chart.Pick(a, 99); Assert.Equal(NoteMaker.Takes - 1, chart.Take(a)); chart.Pick(a, 0); Assert.Equal(0, chart.Take(a));
+        string Name(Chart.Part p) => Path.GetFileName(chart.Made(a, p, 3)); var (guitar, bass) = (Name(Chart.Part.Guitar), Name(Chart.Part.Bass)); chart.Pick(a, 2); Assert.NotEqual(guitar, Name(Chart.Part.Guitar)); Assert.Equal(bass, Name(Chart.Part.Bass)); chart.Pick(a, 0); Assert.Equal(guitar, Name(Chart.Part.Guitar));
+    }
 
     [Fact]
     public void TempoChangesAreFollowed()

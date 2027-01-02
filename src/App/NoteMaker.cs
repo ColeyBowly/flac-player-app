@@ -97,12 +97,14 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
 
     // ---- using it ----
     /// <summary>Has one instrument charted at one level. Listening to the song is remembered, so the first request takes the longest.</summary>
-    public async Task<Chart.Map> Write(string song, string id, string part, int level, Action<double> progress, CancellationToken stop)
+    /// <param name="take">Which of the <see cref="Takes"/> to write. Chance decides a lot, above all whether strummed chords become chords or only their lowest
+    /// string, and nothing in the sound says which a person would have picked. So the player can go through a few. Every second one is made without the low end.</param>
+    public async Task<Chart.Map> Write(string song, string id, string part, int level, Action<double> progress, CancellationToken stop, int take = 0)
     {
-        await _one.WaitAsync(stop); var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id))); var cache = Path.Combine(folder, "work"); var o = Path.Combine(cache, "out");
+        await _one.WaitAsync(stop); var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id))); var high = take % 2 == 1; var seed = take switch { 2 => 11, 3 => 23, _ => 7 }; var cache = Path.Combine(folder, "work"); var o = Path.Combine(cache, "out");
         try
         {
-            if (Directory.Exists(o)) Directory.Delete(o, true); string heard = Path.Combine(cache, "songs", key[..16]), split = Path.Combine(heard, "stems"), beats = Path.Combine(heard, "beats"); foreach (var d in new[] { o, split, beats }) Directory.CreateDirectory(d);
+            if (Directory.Exists(o)) Directory.Delete(o, true); string heard = Path.Combine(cache, "songs", key[..16]), split = Path.Combine(heard, high ? "stems-high" : "stems"), beats = Path.Combine(heard, "beats"); foreach (var d in new[] { o, split, beats }) Directory.CreateDirectory(d);
             // Only the last few songs are remembered.
             Directory.SetLastWriteTimeUtc(heard, DateTime.UtcNow); foreach (var old in new DirectoryInfo(Path.Combine(cache, "songs")).GetDirectories().OrderByDescending(d => d.LastWriteTimeUtc).Skip(12)) old.Delete(true);
             using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_engine, "manifest.json"), stop)); var name = $"autochart.fretformer.v3-{part}-onnx"; var maker = manifest.RootElement.GetProperty("generators").EnumerateArray().First(g => g.GetProperty("id").GetString() == name);
@@ -110,17 +112,18 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             // Left alone, busy guitar parts stay on one fret for longer than people write them.
             var knobs = new Dictionary<string, int>(); if (part == "guitar" && level != 1) knobs["movement"] = level == 0 ? 2 : 4;
             var lead = part == "guitar" && level >= 2; var pair = part == "guitar" && level == 1; var share = lead ? .88 : pair ? .7 : 1;
-            async Task<string> Make(string o, double temperature, object? inpaint, Action<double> progress, bool expert = false)
+            async Task<string> Make(string o, double temperature, object? inpaint, Action<double> progress, bool expert = false, bool whole = false)
             {
-                Directory.CreateDirectory(o); var ask = new { difficulty = Levels[expert ? 3 : level], temperature, topP = .98, seed = 7, seedMode = "fixed", knobs = expert ? new() { ["movement"] = 4 } : knobs, nps = level == 0 && part == "guitar" ? 1 : (int?)null, guidanceScale = 2, timingRaw = true };
+                var cut = high && !whole; var sum = cut ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id + "|high"))) : key;
+                Directory.CreateDirectory(o); var ask = new { difficulty = Levels[expert ? 3 : level], temperature, topP = .98, seed, seedMode = "fixed", knobs = expert ? new() { ["movement"] = 4 } : knobs, nps = level == 0 && part == "guitar" ? 1 : (int?)null, guidanceScale = 2, timingRaw = true };
                 var job = Path.Combine(o, "job.json"); await File.WriteAllTextAsync(job, JsonSerializer.Serialize(new
                 {
-                    schemaVersion = 1, jobId = "faceplate", generatorId = name, generatorLabel = maker.GetProperty("label").GetString(), generator = maker, engineVersion = manifest.RootElement.GetProperty("engineVersion").GetString(), audioPath = song, audioSha256 = key, originalAudioSha256 = key,
-                    sourceTransform = new { kind = "original", leadInSilenceSeconds = 0, leadInSilenceMs = 0, key = "lead-in:0", label = "" }, outputDir = o, cacheDir = cache, demucsWorkspace = split, timingWorkspace = beats, title = "Song", metadata = new { title = "Song", artist = "" }, difficulty = Levels[expert ? 3 : level],
+                    schemaVersion = 1, jobId = "faceplate", generatorId = name, generatorLabel = maker.GetProperty("label").GetString(), generator = maker, engineVersion = manifest.RootElement.GetProperty("engineVersion").GetString(), audioPath = song, audioSha256 = sum, originalAudioSha256 = sum,
+                    sourceTransform = new { kind = "original", leadInSilenceSeconds = 0, leadInSilenceMs = 0, key = "lead-in:0", label = "" }, outputDir = o, cacheDir = cache, demucsWorkspace = whole ? Path.Combine(heard, "stems") : split, timingWorkspace = beats, title = "Song", metadata = new { title = "Song", artist = "" }, difficulty = Levels[expert ? 3 : level],
                     generation = new { generatorId = name, controls = ask, resolved = ask }, hardwareMode = "auto", engine = new { platform = "win32", runtime = maker.GetProperty("runtime"), modelsFolder = Path.Combine(folder, "models"), modelRoots = new[] { Path.Combine(folder, "models") } }, inpaint, createdAt = 0,
                 }), stop);
                 var go = new ProcessStartInfo(Path.Combine(folder, "node.exe"), [Path.Combine(_engine, "bin", "autochart-engine.cjs"), "generate", "--job", job]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder };
-                go.Environment["NODE_PATH"] = Path.Combine(folder, "node_modules"); go.Environment["AUTOCHART_FFMPEG_PATH"] = decoder ?? Environment.ProcessPath; go.Environment.Remove("NODE_OPTIONS"); go.Environment.Remove("ELECTRON_RUN_AS_NODE");
+                go.Environment["NODE_PATH"] = Path.Combine(folder, "node_modules"); go.Environment["AUTOCHART_FFMPEG_PATH"] = decoder ?? Environment.ProcessPath; go.Environment[LowCut] = cut ? "150" : ""; go.Environment.Remove("NODE_OPTIONS"); go.Environment.Remove("ELECTRON_RUN_AS_NODE");
                 using var p = Process.Start(go) ?? throw new InvalidOperationException("The note maker did not start."); try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
                 using var _ = stop.Register(() => { try { p.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }); var last = ""; var errors = p.StandardError.ReadToEndAsync(CancellationToken.None);
                 while (await p.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line) if (Tell(line, ref last) is { } v) progress(v);
@@ -128,6 +131,8 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
                 if (p.ExitCode != 0 || !File.Exists(file)) { var said = await errors; throw new InvalidOperationException($"The note maker stopped ({p.ExitCode}). {last} {said[Math.Max(0, said.Length - 600)..]}"); }
                 return await File.ReadAllTextAsync(file, stop);
             }
+            // The beat is always found in the whole song, so every take and instrument shares it.
+            if (high && !Directory.EnumerateFiles(beats, "beats.json", SearchOption.AllDirectories).Any()) { Directory.CreateDirectory(Path.Combine(heard, "stems")); await Make(Path.Combine(o, "whole"), .95, null, v => progress(v * .5), whole: true); }
             var text = await Make(o, .95, null, v => progress(v * share)); if (Ear.MendBeats(beats)) text = await Make(Path.Combine(o, "again"), .95, null, v => progress(v * share)); // rare, and then right for every part and level
             var ear = part == "guitar" ? await Task.Run(() => Ear.Load(split), stop) : null; float[]? pcm = null; var rate = 0;
             if (part == "guitar" && solos?.Ready == true)
@@ -139,7 +144,7 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
             string? again = null; var tunes = new Solos.Heard?[runs.Length];
             try
             {
-                again = await Make(Path.Combine(o, "solo"), 0, new { chartText = text, difficulty = Levels[level], regions = runs.Select(r => new { startTick = r.From, endTick = r.To }), knobs, tries = 1, seed = 7 }, v => progress(share + (1 - share) * v * .9));
+                again = await Make(Path.Combine(o, "solo"), 0, new { chartText = text, difficulty = Levels[level], regions = runs.Select(r => new { startTick = r.From, endTick = r.To }), knobs, tries = 1, seed }, v => progress(share + (1 - share) * v * .9));
                 if (solos?.Ready == true && pcm != null) tunes = await Task.Run(() => runs.Select(r => (Solos.Heard?)solos.Hear(pcm, rate, r.Start - 1, r.End + 1.5, stop)).ToArray(), stop);
             }
             catch (Exception e) when (e is InvalidOperationException or IOException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException) { Store.Log($"Solo: {e.Message}"); }
@@ -291,10 +296,31 @@ sealed partial class NoteMaker(string home, string folder, HttpMessageHandler? h
     /// Autochart asks ffmpeg for a song's sound. Faceplate can read everything it plays, so it answers in ffmpeg's place:
     /// started with -i file -ar rate -ac channels -f f32le - it writes the samples to standard output.
     /// </summary>
+    const string LowCut = "FACEPLATE_LOWCUT"; public const int Takes = 4;
+    /// <summary>Turns everything below a pitch down by 30 dB without moving anything in time. Stereo, in place.</summary>
+    public static void Thin(float[] pcm, int rate, double hz)
+    {
+        Parallel.For(0, 2, side =>
+        {
+            var low = new double[pcm.Length / 2]; for (var i = 0; i < low.Length; i++) low[i] = pcm[i * 2 + side];
+            // A fourth order Butterworth low pass, there and back again.
+            for (var way = 0; way < 2; way++)
+            {
+                foreach (var q in new[] { .5412, 1.3066 })
+                {
+                    double w = 2 * Math.PI * hz / rate, a = Math.Sin(w) / (2 * q), c = Math.Cos(w), g = 1 + a, b = (1 - c) / 2 / g, a1 = -2 * c / g, a2 = (1 - a) / g, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+                    for (var i = 0; i < low.Length; i++) { var x = low[i]; var y = b * (x + 2 * x1 + x2) - a1 * y1 - a2 * y2; (x2, x1, y2, y1) = (x1, x, y1, y); low[i] = y; }
+                }
+                Array.Reverse(low);
+            }
+            for (var i = 0; i < low.Length; i++) pcm[i * 2 + side] -= (float)(low[i] * .9684);
+        });
+    }
     public static bool Decode(string[] args)
     {
         if (args is not [.., "-f", "f32le", "-"]) return false; string After(string flag) => args[Array.IndexOf(args, flag) + 1];
-        var pcm = Resample(new AudioFiles().Stereo(After("-i"), 0, default, out var rate), rate, int.Parse(After("-ar"))); if (After("-ac") == "1") pcm = Chart.Mono(pcm);
+        var whole = new AudioFiles().Stereo(After("-i"), 0, default, out var rate); if (int.TryParse(Environment.GetEnvironmentVariable(LowCut), out var hz)) Thin(whole, rate, hz);
+        var pcm = Resample(whole, rate, int.Parse(After("-ar"))); if (After("-ac") == "1") pcm = Chart.Mono(pcm);
         using var to = Console.OpenStandardOutput(); to.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(pcm.AsSpan())); return true;
     }
     /// <summary>Changes the rate of stereo sound with a windowed sinc, which leaves no false tones behind.</summary>

@@ -10,4 +10,5 @@ const load = async (name, source) => { const f = join(folder, name); writeFileSy
 export const { Round, OPEN } = await load('highway.mts', read('highway.ts').split(/\r?\nconst LINE = /)[0].replace(/^import .*$/gm, '').replaceAll(/: RGB\[\]/g, ''));
 export const crowd = await load('crowd.mts', read('crowd.ts').replace(/^import .*$/gm, ''));
 export const battle = await load('battle.mts', read('battle.ts').replace(/^import .*$/gm, ''));
+export const { Pace } = await load('pace.mts', read('pace.ts'));
 export const clean = () => rmSync(folder, { recursive: true });
