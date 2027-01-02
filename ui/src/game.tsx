@@ -48,7 +48,7 @@ const cap = (v: number) => Math.max(-300, Math.min(500, Math.round(v)));
 export function Game({ audio }: { audio: Audio }) {
   const room = useRef<Duet | null>(null), [, redraw] = useState(0), d = room.current;
   const original = game.value!, t = d?.track ?? original, o = prefs.value.game, canvas = useRef<HTMLCanvasElement>(null), [charts, setCharts] = useState<Record<string, Chart>>({}), [problem, setProblem] = useState(''), [setup, setSetup] = useState(-1), [guitar, setGuitar] = useState(false), [phase, setPhase] = useState<Phase>('menu'), [auto, setAuto] = useState(false), [bind, setBind] = useState(-1), [record, setRecord] = useState(false), [tune, setTune] = useState<Tune | null>(null);
-  const [rows, setRows] = useState<Entry[]>([]), stage = useRef<HTMLCanvasElement>(null);
+  const [rows, setRows] = useState<Entry[]>([]), stage = useRef<HTMLCanvasElement>(null), players = useRef<HTMLCanvasElement>(null), ahead = useRef<HTMLCanvasElement>(null);
   const total = rows.reduce((n, e) => n + e.result.stars, 0);
   const personal = (level: number) => {
     const old = o.best[bestKey(t, level, o)], run = rows.find(e => e.id === t.id && e.result.part === o.part && e.result.level === level)?.result;
@@ -170,7 +170,7 @@ export function Game({ audio }: { audio: Audio }) {
 
   useEffect(() => {
     let neck: Neck; try { neck = m.neck = new Neck(canvas.current!); } catch (e) { say((e as Error).message, true); closeGame(); return; }
-    const showStage = new Stage(stage.current!); let raf = 0; m.last = performance.now();
+    const showStage = new Stage(stage.current!, players.current!, ahead.current!); let raf = 0; m.last = performance.now();
     const heard = (stamp: number) => m.now + Math.max(-.05, Math.min(.05, (stamp - m.last) / 1000)) - prefs.value.game.shift / 1000;
     const laneOf = (i: number) => { const n = m.round?.lanes ?? 5; return i >= 0 && i < n && prefs.value.game.lefty ? n - 1 - i : i; };
     const press = (l: number, stamp: number) => { if (m.phase === 'play' && !m.auto && m.wait <= 0) m.round!.press(l, heard(stamp)); else if (m.round && m.phase === 'play' && !m.auto) m.round.held[l] = true; };
@@ -257,13 +257,13 @@ export function Game({ audio }: { audio: Audio }) {
     const up = (e: KeyboardEvent) => { const l = laneOf(prefs.value.game.keys.indexOf(e.key.length === 1 ? e.key.toLowerCase() : e.key)); if (l >= 0) release(l, e.timeStamp); };
     const away = () => { m.round?.held.fill(false); if (!m.auto) pause(); };
     raf = requestAnimationFrame(frame); addEventListener('keydown', down, true); addEventListener('keyup', up, true); addEventListener('blur', away);
-    return () => { neck.end(); m.crowd?.stop(); room.current?.close(); activeRound = null; cancelAnimationFrame(raf); removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); removeEventListener('blur', away); if (room.current && m.phase === 'play') act('stop'); else if (m.practice) act('endPractice'); else if (m.phase === 'play' && m.asked && live.playing) act('toggle'); else if (m.phase === 'tune') act('stop'); };
+    return () => { neck.end(); showStage.end(); m.crowd?.stop(); room.current?.close(); activeRound = null; cancelAnimationFrame(raf); removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); removeEventListener('blur', away); if (room.current && m.phase === 'play') act('stop'); else if (m.practice) act('endPractice'); else if (m.phase === 'play' && m.asked && live.playing) act('toggle'); else if (m.phase === 'tune') act('stop'); };
   }, []);
 
   const best = personal(o.level), r = m.round, n = LANES[o.level], song = <header>{artUrl(t) && <img src={artUrl(t, 'l')} alt="" />}<div><h2>{t.title}</h2><p>{t.artist}</p></div>{phase === 'menu' && <button class="btn" onClick={() => go('career')}>Career · {total} ★</button>}</header>;
   const off = r && !auto && r.early.length >= 30 ? Math.round([...r.early].sort((a, b) => a - b)[r.early.length >> 1] * 1000) : 0;
   return <div class={'game' + (phase === 'play' ? ' on' : '')}>
-    <canvas class="concert" ref={stage} aria-hidden="true" hidden />
+    <canvas class="concert" ref={stage} aria-hidden="true" hidden /><canvas ref={players} aria-hidden="true" hidden /><canvas ref={ahead} aria-hidden="true" hidden />
     <canvas ref={canvas} aria-hidden="true" />
     {(phase === 'play' || phase === 'pause' || phase === 'done') && <><div class="tally"><div class="sum">{m.practice && <span>Loop</span>}<strong ref={score}>0</strong><div class="fuel"><i ref={fuel} /></div></div><span class="medal" aria-label="Stars"><b ref={times}>1</b></span><div class="run"><strong ref={streak}>0</strong><span>in a row</span></div><span class="hint" ref={hint}>Space for power</span></div><div class="along"><i ref={bar} /></div><div class="count" ref={count} /><div class="solo" ref={solo}><span /><strong /><b /></div></>}
     {phase === 'friend' && (d ? <Lobby room={d} parts={PARTS} leave={leave} /> : <Invite open={open} back={leave} />)}
